@@ -27,6 +27,11 @@ dev = [
 [project.scripts]
 cv-attest = "cv_attest.cli:main"
 
+[project.urls]
+Homepage = "https://github.com/tianyilyu/cv-attest"
+Repository = "https://github.com/tianyilyu/cv-attest"
+Issues = "https://github.com/tianyilyu/cv-attest/issues"
+
 [tool.setuptools.packages.find]
 where = ["src"]
 

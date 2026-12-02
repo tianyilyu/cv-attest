@@ -105,6 +105,15 @@ def test_all_builtin_adapters_validate():
     }.issubset(ids)
 
 
+def test_repo_adapters_match_packaged_builtin_adapters():
+    root = Path(__file__).resolve().parents[1]
+    repo_dir = root / "adapters"
+    pkg_dir = root / "src" / "cv_attest" / "builtin_adapters"
+    repo_files = {p.name: p.read_text(encoding="utf-8") for p in sorted(repo_dir.glob("*.yaml"))}
+    pkg_files = {p.name: p.read_text(encoding="utf-8") for p in sorted(pkg_dir.glob("*.yaml"))}
+    assert repo_files == pkg_files
+
+
 def test_guardrails_catch_field_bank_and_exact_date_mismatch(sample_workspace: Path):
     facts_path = sample_workspace / "profile" / "facts.yaml"
     facts = yaml.safe_load(facts_path.read_text(encoding="utf-8"))
