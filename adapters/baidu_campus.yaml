@@ -1,0 +1,52 @@
+portal_id: baidu_campus
+company: 百度校园招聘
+ats_family: custom
+site: talent.baidu.com
+entry_url: https://talent.baidu.com/jobs/campus
+profile_view_url: https://talent.baidu.com/jobs/resume-view
+profile_edit_url: https://talent.baidu.com/jobs/resume/edit
+scope: resume_maintenance_only
+application_actions_enabled: false
+verified_on: "2026-12-02"
+adapter_status: readback_verified
+attachment:
+  selector: '.drag-upload__tl9F0 input[type="file"]'
+  widget: file_upload
+  notes: "First input[type='file'] (index 0) on edit page; triggers 解析填充并覆盖 (.tip-btn__w2mhX) prompt."
+save_button:
+  selector: 'button.footer-btn__OBd3O.brick-button-color-primary'
+  widget: text_input
+employment:
+  list_selector: '.field-14788.-companyName0'
+  title:
+    selector: 'input[name^="positionName"]'
+    widget: react_controlled
+    max_chars: 100
+  start_month:
+    selector: '[class*="workdate"]'
+    widget: month_picker
+    notes: "YYYY-MM for education/work/project dates; YYYY-MM-DD for 可以实习入职时间."
+  description:
+    selector: 'textarea[name^="workDesc"]'
+    widget: react_controlled
+  variant_map:
+    infix_ai: full
+    xiaohongshu: full
+    tencent: full
+hazards:
+  - selector: '.tip-btn__w2mhX'
+    action: never_click
+    reason: "解析填充并覆盖 overwrites curated form fields after PDF upload."
+safety_rules:
+  - "Never click .tip-btn__w2mhX (解析填充并覆盖) automatically."
+  - "Do not invent exact arrival day for 可以实习入职时间 (YYYY-MM-DD) or ambiguous required dropdowns."
+  - "Do not submit applications."
+portal_rules:
+  single_active_application_lock: null
+  profile_shared_scope: campus_intern_tab_separated
+  attachment_overwrites_history: unverified
+  notes:
+    - "Edit page has 3 tabs: 社招简历, 校招简历, 实习生简历."
+    - "实习生简历 uses 工作经历* (no separate 实习经历 section) and marks 项目经验* as required."
+observed_notes:
+  - "2026-12-02: Inspected existing 2025/06/09 profile (outdated 产品/2026-07/微众头豹平安经历 + Probit-XGBoost portfolio PDF)."

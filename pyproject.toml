@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cv-attest"
+version = "0.1.0"
+description = "Source-pinned, guardrail-checked, and readback-verified ATS resume profile synchronization and job tracking toolkit."
+readme = "README.md"
+license = {text = "MIT"}
+requires-python = ">=3.10"
+dependencies = [
+  "pydantic>=2.6",
+  "pypdf>=4.0",
+  "pyyaml>=6.0",
+]
+
+[project.optional-dependencies]
+browser = [
+  "playwright>=1.45",
+]
+dev = [
+  "pytest>=8.0",
+  "playwright>=1.45",
+]
+
+[project.scripts]
+cv-attest = "cv_attest.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+cv_attest = ["builtin_adapters/*.yaml"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

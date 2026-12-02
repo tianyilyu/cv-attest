@@ -1,0 +1,55 @@
+portal_id: alibaba_campus
+company: 阿里巴巴校园招聘
+ats_family: custom
+site: campus-talent.alibaba.com
+entry_url: https://campus-talent.alibaba.com/campus/index
+profile_view_url: https://campus-talent.alibaba.com/personal/resume
+profile_edit_url: https://campus-talent.alibaba.com/personal/resume
+scope: resume_maintenance_only
+application_actions_enabled: false
+verified_on: "2026-12-02"
+adapter_status: readback_verified
+attachment:
+  selector: '.next-upload input[type="file"]'
+  widget: file_upload
+  notes: "First file input (.nth(0)) for 上传简历. Pops a confirm modal ('是，覆盖掉' vs cancel); decline overwrite so curated fields are preserved."
+hazards:
+  - selector: 'button:has-text("是，覆盖掉")'
+    action: never_click
+    reason: "Overwrites #idCard, cities, and mangles decimal formatting (e.g. 2.58T -> 2. 58T)."
+self_evaluation:
+  selector: '#otherInformation'
+  widget: react_controlled
+  max_chars: 3000
+  notes: "其他信息 -> 其它; visible counter 0/3000."
+employment:
+  list_selector: '#tfitem_3\\.name'
+  title:
+    selector: '#tfitem_3\\.responsibility'
+    widget: react_controlled
+  start_month:
+    selector: '.next-range-picker-trigger'
+    widget: month_picker
+    notes: "YYYY-MM month picker + 至今 checkbox."
+  description:
+    selector: '#tfitem_3\\.description'
+    widget: react_controlled
+    max_chars: 3000
+  variant_map:
+    infix_ai: full
+    xiaohongshu: full
+    tencent: full
+safety_rules:
+  - "Alibaba auto-parses uploaded PDF into form fields; always upload PDF first, then overwrite/correct curated fields."
+  - "Never invent sensitive or missing required fields (#idCard, #familyCity, current-degree GPA)."
+  - "Section-level save buttons exist per module (5 保存 buttons total)."
+  - "Do not click 去选择职位 or submit applications."
+portal_rules:
+  single_active_application_lock: null
+  profile_shared_scope: campus_account_wide
+  attachment_overwrites_history: unverified
+  notes:
+    - "Social portal (talent.alibaba.com) and Campus portal (campus-talent.alibaba.com) share mozi-login SSO but separate recruiting portals."
+    - "Requires #idCard, #familyCity, #schoolCity, #tfitem_1.gpaScore, languages, and #informationSource."
+observed_notes:
+  - "2026-12-02: Logged-in inspection of /personal/applications (empty) and /personal/resume (empty, Fusion Design next-* selectors)."

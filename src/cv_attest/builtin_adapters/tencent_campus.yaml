@@ -1,0 +1,69 @@
+portal_id: tencent_campus
+company: 腾讯校园招聘
+ats_family: tencent_join
+site: join.qq.com
+entry_url: https://join.qq.com/
+profile_view_url: https://join.qq.com/resume.html
+profile_edit_url: https://join.qq.com/resumeedit.html
+scope: resume_maintenance_only
+application_actions_enabled: false
+verified_on: "2026-12-02"
+adapter_status: readback_verified
+attachment:
+  selector: '#resume-upload'
+  widget: file_upload
+  notes: "input#resume-upload[name='resume'].upload-input; trigger label[for='resume-upload'].select-btn ('更新'); triggers resumeParser and shows '解析并填写' prompt—do not click."
+self_evaluation:
+  selector: '#page-resume-sections13 textarea.el-textarea__inner'
+  widget: text_input
+  max_chars: 500
+  notes: "其他关键信息 -> 补充信息; Element UI textarea with 500-char counter."
+save_button:
+  selector: 'button.el-button.el-button--primary:has-text("提交简历")'
+  widget: text_input
+  notes: "No separate draft save button; clicking 提交简历 saves/submits the master profile."
+employment:
+  list_selector: '#page-resume-sections5'
+  company:
+    selector: 'input[placeholder="请输入实习公司"]'
+    widget: text_input
+    max_chars: 100
+  title:
+    selector: 'input[placeholder="请输入职位"]'
+    widget: text_input
+    max_chars: 100
+  start_month:
+    selector: '.el-date-editor.el-date-editor--date input.el-input__inner'
+    widget: month_picker
+    notes: "Requires YYYY-MM-DD (exact day); Element UI date picker."
+  description:
+    selector: 'textarea.el-textarea__inner[placeholder="请输入描述内容"]'
+    widget: text_input
+    max_chars: 1000
+    notes: "Hard maxlength=1000; must use <=1000-char grounded variant."
+  variant_map:
+    infix_ai: tencent_1000
+    xiaohongshu: full
+    tencent: full
+hazards:
+  - selector: '#page-resume-sections1 .delete_btn'
+    action: warn
+    reason: "Deletes existing attachment; verify replacement upload before deleting."
+readback_checks: []
+safety_rules:
+  - "Do not register duplicate accounts; Tencent binds one unique resume per national ID/mobile."
+  - "Internship dates require YYYY-MM-DD; never invent exact days without user confirmation."
+  - "Enforce maxlength=1000 on internship descriptions and maxlength=500 on supplemental info."
+  - "Do not change 感兴趣的部门 lightly (locked for 5 business days after edit)."
+  - "Do not submit job applications during profile maintenance."
+portal_rules:
+  single_active_application_lock: true
+  profile_shared_scope: single_unique_campus_resume
+  attachment_overwrites_history: unverified
+  notes:
+    - "Tencent campus policy allows only one active job application at a time."
+    - "Internal referral code locks after initial resume submission."
+    - "Identity fields (country/ID type/ID number) are disabled after initial submission."
+    - "Interested department (感兴趣的部门) has a 5-business-day cooldown after modification."
+observed_notes:
+  - "2026-12-02: Live inspection of resume.html, resumeedit.html, and progress.html completed; Element UI controls with maxlength=1000 (internships) and maxlength=500 (supplemental)."

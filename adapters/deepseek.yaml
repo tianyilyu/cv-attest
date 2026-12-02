@@ -1,0 +1,22 @@
+portal_id: deepseek
+company: DeepSeek
+ats_family: mokahr
+site: talent.deepseek.com / app.mokahr.com
+entry_url: https://talent.deepseek.com/
+scope: read_only
+application_actions_enabled: false
+verified_on: "2026-12-02"
+adapter_status: selectors_verified
+safety_rules:
+  - "No standalone login or personal resume center exists on talent.deepseek.com or MokaHR 140576."
+  - "Do not click Apply on a position just to inspect or create a profile unless the user authorizes applying to that specific role."
+  - "Preserve #/job/<uuid> URL fragments for all position links."
+portal_rules:
+  single_active_application_lock: null
+  profile_shared_scope: per_application_only
+  attachment_overwrites_history: unverified
+  notes:
+    - "talent.deepseek.com lists positions linking to https://app.mokahr.com/social-recruitment/high-flyer/140576#/job/<uuid>."
+    - "MokaHR portal navbar only exposes 职位列表 without login or 我的简历."
+observed_notes:
+  - "2026-12-02: Verified read-only that DeepSeek has no standalone account/profile maintenance page outside job application flows."

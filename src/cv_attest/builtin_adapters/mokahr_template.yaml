@@ -1,0 +1,20 @@
+portal_id: mokahr_template
+company: MokaHR Generic Template
+ats_family: mokahr
+site: app.mokahr.com
+entry_url: https://app.mokahr.com/
+scope: resume_maintenance_only
+application_actions_enabled: false
+adapter_status: unverified
+safety_rules:
+  - "Always preserve URL fragments (#/job/<uuid>) for job deduplication and tracking."
+  - "Verify whether the tenant exposes an independent profile page or only per-application resume forms."
+  - "Watch for Ant Design / custom year-month dropdowns and AI parse-overwrite prompts after PDF upload."
+portal_rules:
+  single_active_application_lock: null
+  profile_shared_scope: tenant_specific_unverified
+  attachment_overwrites_history: unverified
+  notes:
+    - "Moka tenants commonly deduplicate candidates by mobile/email across referral and portal entries."
+observed_notes:
+  - "Template adapter; clone per tenant (e.g. deepseek) and verify selectors on live page."

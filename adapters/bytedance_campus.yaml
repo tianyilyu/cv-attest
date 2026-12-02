@@ -1,0 +1,67 @@
+portal_id: bytedance_campus
+company: 字节跳动校园招聘
+ats_family: feishu_atsx
+site: jobs.bytedance.com/campus
+entry_url: https://jobs.bytedance.com/campus/
+profile_view_url: https://jobs.bytedance.com/campus/resume/view
+profile_edit_url: https://jobs.bytedance.com/campus/resume/edit
+scope: resume_maintenance_only
+application_actions_enabled: false
+verified_on: "2026-12-02"
+adapter_status: readback_verified
+attachment:
+  selector: 'input[data-cy="inputUpload"]'
+  widget: file_upload
+  notes: "Hidden file input inside [data-form-field-id=\"attachment_resume\"] [data-test=\"uploadResume\"]; triggers parse-overwrite modal dynamically after upload."
+self_evaluation:
+  selector: 'textarea[data-form-field-name="self_evaluation"]'
+  widget: react_controlled
+  notes: "Use native React value setter + input/change bubbles; maxlength is null."
+save_button:
+  selector: 'button[data-test="saveResumeBtn"]'
+  widget: text_input
+employment:
+  list_selector: '#formily-item-internship_list'
+  item_selector: '[class*="apply-form-array-card__"]'
+  title:
+    selector: 'input[data-form-field-id="title"]'
+    widget: react_controlled
+  date_group_selector: '#formily-item-internship_list [data-form-field-id="start_end_time"]'
+  start_month:
+    selector: '#formily-item-internship_list [data-form-field-id="start_end_time"]'
+    widget: month_picker
+    notes: "Two ud__native-input fields inside .throne-biz-date-range-picker-wrapper; scope under #formily-item-internship_list so Education dates are not matched."
+  description:
+    selector: 'textarea[data-form-field-id="desc"]'
+    widget: react_controlled
+hazards:
+  - selector: '[data-test="parseResume"]'
+    action: never_click
+    reason: "Rendered dynamically after upload; clicking parse-and-overwrite can clobber curated dates, titles, and descriptions."
+readback_checks:
+  - name: last_updated
+    selector: '.resumeView-lastUpdate-time'
+    expected_from: self_evaluation.text
+    match_mode: regex_nonempty
+  - name: attachment_filename
+    selector: '.resumeItem-title'
+    expected_from: attachment.filename
+    match_mode: contains
+  - name: attachment_timestamp
+    selector: '.resumeItem-date'
+    expected_from: attachment.filename
+    match_mode: regex_nonempty
+safety_rules:
+  - Never click [data-test="parseResume"] automatically.
+  - Update existing internship records by index; never add duplicates unless baseline is missing.
+  - Reload /campus/resume/view after saving and verify attachment timestamp + online text persistence.
+  - Do not navigate to application forms or modify account/security settings.
+portal_rules:
+  single_active_application_lock: true
+  profile_shared_scope: campus_account_wide
+  attachment_overwrites_history: unverified
+  notes:
+    - "Seed FAQ indicates single active application flow for specific campus cohorts; verify per-project rules."
+    - "/campus/resume/view renders company, dates, and description for internships, not title; title can be verified on /edit reload."
+observed_notes:
+  - "2026-12-02: Verified live DOM on /view and /edit; no separate skills field exists (skills live inside self_evaluation)."

@@ -1,0 +1,21 @@
+portal_id: xiaohongshu
+company: 小红书
+ats_family: custom
+site: job.xiaohongshu.com
+entry_url: https://job.xiaohongshu.com/campus/intern
+scope: read_only
+application_actions_enabled: false
+verified_on: "2026-12-02"
+adapter_status: selectors_verified
+safety_rules:
+  - "No standalone 我的简历 or 个人中心 page exists on campus or social routes."
+  - "User dropdown menu only exposes 投递记录 (/campus/record or /social/record) and 退出."
+  - "Do not click 投递简历 solely to inspect or create a profile unless the user authorizes applying to that position."
+portal_rules:
+  single_active_application_lock: null
+  profile_shared_scope: per_application_only
+  attachment_overwrites_history: unverified
+  notes:
+    - "Historical campus applications are visible at /campus/record (talentId observed in API)."
+observed_notes:
+  - "2026-12-02: Logged-in read-only inspection confirmed 0 active applications and no standalone resume editor outside job application flows."
