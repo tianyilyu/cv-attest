@@ -154,3 +154,29 @@ def test_discovery_keeps_distinct_tencent_postids(sample_workspace: Path):
     opp_path.write_text(json.dumps(data), encoding="utf-8")
     validated = validate_workspace_data(sample_workspace)
     assert validated["validated_opportunities"] == 2
+
+
+def test_discovery_keeps_distinct_meituan_jobunionids(sample_workspace: Path):
+    opp_path = sample_workspace / "data" / "opportunities.json"
+    data = json.loads(opp_path.read_text(encoding="utf-8"))
+    base = dict(data["opportunities"][0])
+    first = {
+        **base,
+        "id": "meituan-1",
+        "company": "美团",
+        "official_job_id": "3153872809",
+        "entry_url": "https://zhaopin.meituan.com/web/campus",
+        "url": "https://zhaopin.meituan.com/web/position/detail?jobUnionId=3153872809&highlightType=campus",
+    }
+    second = {
+        **base,
+        "id": "meituan-2",
+        "company": "美团",
+        "official_job_id": "4723670007",
+        "entry_url": "https://zhaopin.meituan.com/web/campus",
+        "url": "https://zhaopin.meituan.com/web/position/detail?jobUnionId=4723670007&highlightType=campus",
+    }
+    data["opportunities"] = [first, second]
+    opp_path.write_text(json.dumps(data), encoding="utf-8")
+    validated = validate_workspace_data(sample_workspace)
+    assert validated["validated_opportunities"] == 2

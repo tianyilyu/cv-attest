@@ -22,6 +22,8 @@ DEFAULT_OFFICIAL_DOMAINS = (
     "huawei.com",
     "baidu.com",
     "xiaohongshu.com",
+    "meituan.com",
+    "sensetime.com",
 )
 TIERS = {"official_browser", "official_text", "official_index", "third_party_lead"}
 STATUSES = {"open_observed", "unverified", "closed_confirmed"}
@@ -113,7 +115,7 @@ def validate_opportunities_data(
             sorted(
                 (k, v)
                 for k, v in parse_qsl(parsed.query)
-                if k.lower() in {"postid", "id", "jobid", "positionid"}
+                if k.lower() in {"postid", "id", "jobid", "positionid", "jobunionid"}
             )
         )
         canonical = (parsed.hostname.lower(), parsed.path.rstrip("/"), id_query, parsed.fragment)
