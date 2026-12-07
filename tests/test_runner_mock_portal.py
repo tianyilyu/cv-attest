@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-import functools
-import http.server
-import threading
 from pathlib import Path
 
 import pytest
@@ -14,6 +11,8 @@ from cv_attest.models import PortalAdapter
 from cv_attest.runner import run_portal_sync
 
 import yaml
+
+pytestmark = pytest.mark.local_http
 
 MOCK_HTML = """<!doctype html>
 <html>
@@ -90,19 +89,8 @@ MOCK_HTML = """<!doctype html>
 
 
 @pytest.fixture()
-def mock_ats_server(tmp_path: Path):
-    web_dir = tmp_path / "web"
-    web_dir.mkdir()
-    (web_dir / "portal.html").write_text(MOCK_HTML, encoding="utf-8")
-    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(web_dir))
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield f"http://127.0.0.1:{server.server_port}/portal.html"
-    finally:
-        server.shutdown()
-        server.server_close()
+def mock_ats_server(serve_html):
+    return serve_html(MOCK_HTML)
 
 
 def test_playwright_sync_and_readback_against_mock_portal(sample_workspace: Path, mock_ats_server: str):
@@ -218,6 +206,8 @@ MULTI_CARD_HTML = """<!doctype html>
       render();
     }
     function render() {
+      document.getElementById('edit').style.display = location.hash === '#view' ? 'none' : 'block';
+      document.getElementById('view').style.display = location.hash === '#view' ? 'block' : 'none';
       if (location.hash === '#view') {
         const d = JSON.parse(localStorage.getItem('mc') || '{}');
         document.getElementById('edit').style.display = 'none';
@@ -230,13 +220,14 @@ MULTI_CARD_HTML = """<!doctype html>
       }
     }
     window.addEventListener('hashchange', render);
+    render();
   </script>
 </body>
 </html>
 """
 
 
-def test_playwright_multi_card_dates_company_and_dismiss_modal(sample_workspace: Path, tmp_path: Path):
+def test_playwright_multi_card_dates_company_and_dismiss_modal(sample_workspace: Path, serve_html):
     facts_path = sample_workspace / "profile" / "facts.yaml"
     facts = yaml.safe_load(facts_path.read_text(encoding="utf-8"))
     facts["employment"][0]["exact_start_date"] = "2026-05-06"
@@ -255,48 +246,135 @@ def test_playwright_multi_card_dates_company_and_dismiss_modal(sample_workspace:
     facts_path.write_text(yaml.safe_dump(facts, allow_unicode=True), encoding="utf-8")
     packet = build_portal_packet(sample_workspace, write_output=True)
 
-    web_dir = tmp_path / "mc_web"
-    web_dir.mkdir()
-    (web_dir / "mc.html").write_text(MULTI_CARD_HTML, encoding="utf-8")
-    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(web_dir))
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        url = f"http://127.0.0.1:{server.server_port}/mc.html"
-        adapter = PortalAdapter.model_validate(
-            {
-                "portal_id": "multi_mock",
-                "company": "Multi Mock",
-                "site": "127.0.0.1",
-                "entry_url": url,
-                "profile_view_url": f"{url}#view",
-                "profile_edit_url": f"{url}#edit",
-                "basic_info": {"name": {"selector": "#cand-name", "widget": "text_input"}},
-                "attachment": {"selector": "#pdf-up", "widget": "file_upload"},
-                "parse_dismiss_selector": "#btn-dismiss",
-                "save_button": {"selector": "#save", "widget": "text_input"},
-                "employment": {
-                    "list_selector": "#emp-list",
-                    "item_selector": ".emp-card",
-                    "company": {"selector": ".emp-comp", "widget": "text_input"},
-                    "title": {"selector": ".emp-title", "widget": "text_input"},
-                    "start_month": {"selector": ".emp-start", "widget": "date_input", "date_format": "YYYY-MM-DD"},
-                    "description": {"selector": ".emp-desc", "widget": "textarea"},
-                },
-                "hazards": [{"selector": "#btn-overwrite", "action": "never_click", "reason": "Clobbers company"}],
-                "readback_checks": [
-                    {"name": "name", "selector": "#v-name", "expected_from": "contact.name", "match_mode": "exact"},
-                    {"name": "c0", "selector": "#v-c0", "expected_from": "employment[0].company", "match_mode": "exact"},
-                    {"name": "c1", "selector": "#v-c1", "expected_from": "employment[1].company", "match_mode": "exact"},
-                ],
-            }
-        )
-        report = run_portal_sync(sample_workspace, packet, adapter, headless=True, auto_save=True)
-        assert report.errors == []
-        assert report.readback_passed is True
-        assert "employment[0].start_month" in report.fields_attempted
-        assert "employment[1].company" in report.fields_attempted
-    finally:
-        server.shutdown()
-        server.server_close()
+    url = serve_html(MULTI_CARD_HTML, "mc.html")
+    adapter = PortalAdapter.model_validate(
+        {
+            "portal_id": "multi_mock",
+            "company": "Multi Mock",
+            "site": "127.0.0.1",
+            "entry_url": url,
+            "profile_view_url": f"{url}#view",
+            "profile_edit_url": f"{url}#edit",
+            "basic_info": {"name": {"selector": "#cand-name", "widget": "text_input"}},
+            "attachment": {"selector": "#pdf-up", "widget": "file_upload"},
+            "parse_dismiss_selector": "#btn-dismiss",
+            "save_button": {"selector": "#save", "widget": "text_input"},
+            "employment": {
+                "list_selector": "#emp-list",
+                "item_selector": ".emp-card",
+                "company": {"selector": ".emp-comp", "widget": "text_input"},
+                "title": {"selector": ".emp-title", "widget": "text_input"},
+                "start_month": {"selector": ".emp-start", "widget": "date_input", "date_format": "YYYY-MM-DD"},
+                "description": {"selector": ".emp-desc", "widget": "textarea"},
+            },
+            "hazards": [{"selector": "#btn-overwrite", "action": "never_click", "reason": "Clobbers company"}],
+            "readback_checks": [
+                {"name": "name", "selector": "#v-name", "expected_from": "contact.name", "match_mode": "exact"},
+                {"name": "c0", "selector": "#v-c0", "expected_from": "employment[0].company", "match_mode": "exact"},
+                {"name": "c1", "selector": "#v-c1", "expected_from": "employment[1].company", "match_mode": "exact"},
+            ],
+        }
+    )
+    report = run_portal_sync(sample_workspace, packet, adapter, headless=True, auto_save=True)
+    assert report.errors == []
+    assert report.readback_passed is True
+    assert "employment[0].start_month" in report.fields_attempted
+    assert "employment[1].company" in report.fields_attempted
+
+
+SECTION_HTML = """<!doctype html><html><head><title>Synthetic Sections</title></head><body>
+<input id="name"><input id="upload" type="file">
+<div id="parse-dialog" hidden><button id="overwrite" onclick="throw new Error('Hazard clicked')">Overwrite</button>
+<button id="dismiss" onclick="document.getElementById('parse-dialog').hidden=true">Keep fields</button></div>
+<div id="education"><div class="card"><input class="school"><select class="degree"><option>Choose</option><option>Master</option></select>
+<div class="months"><input><input></div></div></div>
+<div id="employment"><div class="card"><input class="title"><textarea class="description"></textarea>
+<input class="start" type="date" readonly><input class="end" type="date" readonly></div></div>
+<div id="projects"><div class="card"><input class="name"><input class="role"><textarea class="description"></textarea>
+<div class="months"><input><input></div></div></div>
+<textarea id="summary"></textarea><input id="skills">
+<button id="save-profile" onclick="persist('profile')">Save profile</button>
+<button id="save-projects" onclick="persist('projects')">Save projects</button>
+<div id="timestamp"></div>
+<script>
+const events = [];
+function persist(section) {
+  const values = [...document.querySelectorAll('input:not([type=file]), textarea, select')].map(el => el.value);
+  localStorage.setItem('synthetic-values', JSON.stringify(values));
+  localStorage.setItem('synthetic-time', new Date().toISOString());
+  const sections = JSON.parse(localStorage.getItem('synthetic-sections') || '[]');
+  sections.push(section); localStorage.setItem('synthetic-sections', JSON.stringify(sections));
+}
+const saved = JSON.parse(localStorage.getItem('synthetic-values') || '[]');
+document.querySelectorAll('input:not([type=file]), textarea, select').forEach((el, i) => { if (saved[i] !== undefined) el.value = saved[i]; });
+document.getElementById('timestamp').textContent = localStorage.getItem('synthetic-time') || '2020-01-01';
+document.getElementById('upload').addEventListener('change', () => {
+  document.getElementById('name').value = 'PARSED-OVERWRITE';
+  setTimeout(() => document.getElementById('parse-dialog').hidden = false, 100);
+});
+</script></body></html>"""
+
+
+def test_sections_month_ranges_upload_order_section_saves_and_edit_readback(sample_workspace, serve_html):
+    facts_path = sample_workspace / 'profile' / 'facts.yaml'
+    facts = yaml.safe_load(facts_path.read_text())
+    facts['employment'][0].update(exact_start_date='2026-05-06', exact_end_date='2026-11-30')
+    facts['projects'] = [{'id': 'synthetic_project', 'name': 'Synthetic Pipeline', 'role': 'Contributor',
+                          'start_month': '2026-05', 'end_month': '2026-11', 'variants': {'compact': 'Delivered 50+ unit checks.'}}]
+    facts_path.write_text(yaml.safe_dump(facts), encoding='utf-8')
+    url = serve_html(SECTION_HTML, 'sections.html')
+    spec = PortalAdapter.model_validate({
+        'portal_id': 'sections', 'company': 'Synthetic Company', 'site': '127.0.0.1',
+        'entry_url': url + '#view', 'profile_view_url': url + '#view', 'profile_edit_url': url + '#edit',
+        'upload_before_fill': True, 'attachment': {'selector': '#upload', 'widget': 'file_upload', 'required': True},
+        'parse_dismiss_selector': '#dismiss', 'basic_info': {'name': {'selector': '#name', 'required': True}},
+        'education': {'list_selector': '#education', 'item_selector': '.card', 'school': {'selector': '.school'},
+                      'degree': {'selector': '.degree', 'widget': 'select_dropdown'},
+                      'start_month': {'selector': '.months', 'widget': 'month_picker', 'required': True}},
+        'employment': {'list_selector': '#employment', 'item_selector': '.card', 'title': {'selector': '.title', 'widget': 'react_controlled'},
+                       'description': {'selector': '.description', 'widget': 'react_controlled'},
+                       'start_month': {'selector': '.start', 'widget': 'date_input', 'date_format': 'YYYY-MM-DD', 'required': True},
+                       'end_month': {'selector': '.end', 'widget': 'date_input', 'date_format': 'YYYY-MM-DD', 'required': True}},
+        'projects': {'list_selector': '#projects', 'item_selector': '.card', 'name': {'selector': '.name'}, 'role': {'selector': '.role'},
+                     'description': {'selector': '.description'}, 'start_month': {'selector': '.months', 'widget': 'month_picker'}},
+        'self_evaluation': {'selector': '#summary'}, 'skills': {'selector': '#skills'},
+        'section_save_buttons': {'profile': {'selector': '#save-profile'}, 'projects': {'selector': '#save-projects'}},
+        'hazards': [{'selector': '#overwrite', 'reason': 'Synthetic overwrite hazard'}],
+        'readback_checks': [
+            {'name': 'name', 'selector': '#name', 'expected_from': 'contact.name', 'route': 'edit', 'value_source': 'input_value', 'match_mode': 'exact'},
+            {'name': 'school', 'selector': '#education .school', 'expected_from': 'education[0].school', 'route': 'edit', 'value_source': 'input_value', 'match_mode': 'exact'},
+            {'name': 'project', 'selector': '#projects .description', 'expected_from': 'projects[0].description', 'route': 'edit', 'value_source': 'input_value', 'match_mode': 'exact'},
+            {'name': 'employment_end', 'selector': '#employment .end', 'expected_from': 'employment[0].exact_end_date', 'route': 'edit', 'value_source': 'input_value', 'match_mode': 'exact'},
+            {'name': 'updated', 'selector': '#timestamp', 'expected_from': 'run_started_at', 'match_mode': 'timestamp_after'},
+        ],
+    })
+    report = run_portal_sync(sample_workspace, build_portal_packet(sample_workspace), spec, headless=True, auto_save=True)
+    assert report.errors == [] and report.outcome == 'verified'
+    assert {'education[0].end_month', 'employment[0].end_month', 'projects[0].end_month'} <= set(report.fields_attempted)
+    assert report.save_executed and report.readback_passed and not report.required_fields_skipped
+
+
+def test_dashboard_escapes_dynamic_html(sample_workspace, serve_html):
+    import json
+
+    from cv_attest.dashboard import build_dashboard
+    from cv_attest.runner.browser import browser_page
+    from cv_attest.scaffold import DASHBOARD_TEMPLATE
+
+    payload = '<img src="missing" onerror="window.syntheticXss=true">'
+    dataset_path = sample_workspace / 'data' / 'opportunities.json'
+    dataset = json.loads(dataset_path.read_text())
+    dataset['opportunities'][0].update(company=payload, title=payload, cities=[payload])
+    dataset_path.write_text(json.dumps(dataset), encoding='utf-8')
+    sources_path = sample_workspace / 'data' / 'company_sources.json'
+    sources = json.loads(sources_path.read_text())
+    sources['sources'][0].update(company=payload, notes=payload)
+    sources_path.write_text(json.dumps(sources), encoding='utf-8')
+    (sample_workspace / 'assets' / 'dashboard.template.html').write_text(DASHBOARD_TEMPLATE, encoding='utf-8')
+    build_dashboard(sample_workspace)
+    url = serve_html((sample_workspace / 'dashboard.html').read_text(), 'dashboard.html')
+    with browser_page(sample_workspace, 'synthetic_dashboard', headless=True, cdp_url=None, browser_channel=None) as page:
+        page.goto(url, wait_until='domcontentloaded')
+        assert page.locator('img, [onerror]').count() == 0
+        assert page.locator('h3').inner_text() == payload
+        assert page.evaluate('window.syntheticXss') is None

@@ -6,10 +6,17 @@ import argparse
 import json
 from pathlib import Path
 
+import yaml
+
 from cv_attest.adapters import build_update_plan, list_adapters, load_adapter
+from cv_attest.adapters.generator import generate_adapter_from_schema
+from cv_attest.adapters.loader import load_adapter_data
+from cv_attest.adapters.validator import validate_adapter_against_schema
 from cv_attest.dashboard import build_dashboard
+from cv_attest.discovery import validate_workspace_data
 from cv_attest.facts import build_portal_packet
 from cv_attest.guardrails import run_guardrails
+from cv_attest.inspection import inspect_portal
 from cv_attest.runner import run_portal_sync, run_pre_submit_apply
 from cv_attest.scaffold import init_workspace
 
@@ -36,6 +43,27 @@ def main(argv: list[str] | None = None) -> int:
 
     sub.add_parser("lint", help="Run source fingerprint, numeric grounding, and boundary guardrails.")
     sub.add_parser("packet", help="Verify authoritative fingerprints and generate private/portal_packet.json.")
+    sub.add_parser("validate", help="Validate workspace preferences and tracking records offline.")
+
+    inspect_p = sub.add_parser("inspect", help="Probe a compact form schema without field values.")
+    inspect_p.add_argument("portal_id")
+    inspect_p.add_argument("--url", required=True)
+    inspect_p.add_argument("--mode", choices=("sync", "apply"), default="sync")
+    inspect_p.add_argument("--cdp-url")
+    inspect_p.add_argument("--headless", action="store_true")
+    inspect_p.add_argument("--out", type=Path)
+
+    adapter_p = sub.add_parser("adapter", help="Generate or validate a portal adapter offline.")
+    adapter_sub = adapter_p.add_subparsers(dest="adapter_command", required=True)
+    generate_p = adapter_sub.add_parser("generate", help="Generate an unverified adapter from a form schema.")
+    generate_p.add_argument("portal_id")
+    generate_p.add_argument("--schema", required=True, type=Path)
+    generate_p.add_argument("--mode", choices=("sync", "apply"), default="sync")
+    generate_p.add_argument("--out", type=Path)
+    adapter_validate_p = adapter_sub.add_parser("validate", help="Validate an adapter and observed selectors.")
+    adapter_validate_p.add_argument("portal_id")
+    adapter_validate_p.add_argument("--schema", type=Path)
+    adapter_validate_p.add_argument("--strict", action="store_true")
 
     plan_p = sub.add_parser("plan", help="Generate a reviewable, zero-network portal update diff plan.")
     plan_p.add_argument("portal_id", help="Adapter portal ID (e.g. bytedance_campus).")
@@ -60,6 +88,8 @@ def main(argv: list[str] | None = None) -> int:
         help="Confirm clicking Submit (never set implicitly; logs draft otherwise).",
     )
     apply_p.add_argument("--cdp-url", default=None, help="Connect to an existing browser over CDP URL.")
+    apply_p.add_argument("--program", choices=("routine", "summer"), default="routine")
+    apply_p.add_argument("--allow-repeat-submission", action="store_true", help="Explicitly allow a repeat submission.")
 
     sub.add_parser("dashboard", help="Validate workspace data and build offline dashboard.html.")
 
@@ -69,6 +99,38 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "init":
         summary = init_workspace(Path(args.target_dir), force=args.force)
         print(json.dumps(summary, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.command == "inspect":
+        schema = inspect_portal(
+            workspace, args.portal_id, url=args.url, mode=args.mode, cdp_url=args.cdp_url,
+            headless=args.headless, out=args.out,
+            login_prompt_fn=None if args.headless else lambda msg: input(msg),
+        )
+        print(json.dumps(schema, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.command == "adapter":
+        schema = json.loads(args.schema.read_text(encoding="utf-8")) if args.schema else None
+        if args.adapter_command == "generate":
+            adapter = generate_adapter_from_schema(args.portal_id, schema, mode=args.mode)
+            target = args.out or workspace / "portal_adapters" / f"{args.portal_id}.yaml"
+            target.parent.mkdir(parents=True, exist_ok=True)
+            data = adapter.model_dump(exclude_none=True, exclude_defaults=True)
+            data["adapter_status"] = "unverified"
+            target.write_text(yaml.safe_dump(data, allow_unicode=True, sort_keys=False), encoding="utf-8")
+            print(json.dumps({"output": str(target), "adapter_status": "unverified"}, indent=2))
+            return 0
+        report = validate_adapter_against_schema(
+            load_adapter_data(args.portal_id, workspace), schema, strict=args.strict,
+        )
+        print(json.dumps(report.model_dump(), ensure_ascii=False, indent=2))
+        return 0 if report.passed else 1
+
+    if args.command == "validate":
+        validated = validate_workspace_data(workspace)
+        print(json.dumps({"validated_opportunities": validated["validated_opportunities"],
+                          "applications": len(validated["applications"]), "network_requests": 0}, indent=2))
         return 0
 
     if args.command == "lint":
@@ -91,6 +153,7 @@ def main(argv: list[str] | None = None) -> int:
                     "tex_sha256": packet.tex_sha256,
                     "education_records": len(packet.education),
                     "employment_records": len(packet.employment),
+                    "project_records": len(packet.projects),
                     "guardrails": "passed",
                     "network_requests": 0,
                 },
@@ -112,12 +175,12 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "sync":
-        report = run_guardrails(workspace, adapters=list_adapters(workspace))
+        adapter = load_adapter(args.portal_id, workspace)
+        report = run_guardrails(workspace, adapters=[adapter], strict_adapter_limits=True)
         if not report.passed:
             print(json.dumps(report.model_dump(), ensure_ascii=False, indent=2))
             return 1
         packet = build_portal_packet(workspace, write_output=True)
-        adapter = load_adapter(args.portal_id, workspace)
         result = run_portal_sync(
             workspace,
             packet,
@@ -126,10 +189,13 @@ def main(argv: list[str] | None = None) -> int:
             auto_save=args.auto_save,
             cdp_url=args.cdp_url,
             login_prompt_fn=None if args.headless else lambda msg: input(msg),
-            save_prompt_fn=None if args.auto_save else lambda msg: input(msg).strip().lower() in {"y", "yes"},
+            save_prompt_fn=None if args.auto_save or args.headless else lambda msg: input(msg).strip().lower() in {"y", "yes"},
         )
         print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
-        return 0 if (not result.errors and (not result.save_executed or result.readback_passed)) else 1
+        success = not result.errors and not result.required_fields_skipped and (
+            result.outcome == "verified" or not args.auto_save and result.save_declined
+        )
+        return 0 if success else 1
 
     if args.command == "apply":
         report = run_guardrails(workspace, adapters=list_adapters(workspace))
@@ -146,6 +212,8 @@ def main(argv: list[str] | None = None) -> int:
             official_job_id=args.job_id,
             headless=args.headless,
             confirm_submit=args.confirm_submit,
+            program=args.program,
+            allow_repeat_submission=args.allow_repeat_submission,
             cdp_url=args.cdp_url,
             login_prompt_fn=None if args.headless else lambda msg: input(msg),
             submit_prompt_fn=None
@@ -153,7 +221,7 @@ def main(argv: list[str] | None = None) -> int:
             else lambda msg: input(msg).strip().lower() in {"y", "yes"},
         )
         print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
-        return 0 if not result.errors else 1
+        return 0 if not result.errors and result.outcome in {"draft", "submitted"} else 1
 
     if args.command == "dashboard":
         summary = build_dashboard(workspace)

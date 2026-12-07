@@ -44,7 +44,7 @@ def test_guardrails_catch_numeric_drift_and_forbidden_phrase(sample_workspace: P
 
 
 def test_packet_fails_closed_on_source_pdf_mutation(sample_workspace: Path):
-    pdf_path = sample_workspace / "profile" / "alex_chen_cv.pdf"
+    pdf_path = sample_workspace / "profile" / "synthetic_cv.pdf"
     pdf_path.write_bytes(pdf_path.read_bytes() + b"\n%tampered")
     with pytest.raises(ValueError, match="PDF SHA-256 mismatch"):
         build_portal_packet(sample_workspace, write_output=False)
@@ -69,7 +69,7 @@ def test_update_plan_checks_adapter_length_budget(sample_workspace: Path):
 def test_discovery_rejects_stripped_moka_fragment(sample_workspace: Path):
     opp_path = sample_workspace / "data" / "opportunities.json"
     data = json.loads(opp_path.read_text(encoding="utf-8"))
-    data["opportunities"][0]["url"] = "https://app.mokahr.com/social-recruitment/high-flyer/140576"
+    data["opportunities"][0]["url"] = "https://synthetic.mokahr.com/recruitment/example/000000"
     opp_path.write_text(json.dumps(data), encoding="utf-8")
     with pytest.raises(ValueError, match="Moka job ID/fragment missing"):
         validate_workspace_data(sample_workspace)
@@ -80,7 +80,7 @@ def test_dashboard_never_embeds_private_accounts(sample_workspace: Path):
     assert summary["validated_opportunities"] == 1
     html = (sample_workspace / "dashboard.html").read_text(encoding="utf-8")
     assert "SHOULD_NEVER_APPEAR_IN_DASHBOARD" not in html
-    assert "DeepSeek" in html
+    assert "Synthetic Company" in html
 
 
 def test_builtin_bytedance_adapter_loads():
@@ -138,17 +138,17 @@ def test_discovery_keeps_distinct_tencent_postids(sample_workspace: Path):
         **base,
         "id": "tencent-2",
         "company": "腾讯",
-        "official_job_id": "1210646470286783494",
+        "official_job_id": "synthetic-post-002",
         "entry_url": "https://join.qq.com/",
-        "url": "https://join.qq.com/post_detail.html?postid=1210646470286783494",
+        "url": "https://join.qq.com/post_detail.html?postid=synthetic-post-002",
     }
     first = {
         **base,
         "id": "tencent-1",
         "company": "腾讯",
-        "official_job_id": "1210646470286783492",
+        "official_job_id": "synthetic-post-001",
         "entry_url": "https://join.qq.com/",
-        "url": "https://join.qq.com/post_detail.html?postid=1210646470286783492",
+        "url": "https://join.qq.com/post_detail.html?postid=synthetic-post-001",
     }
     data["opportunities"] = [first, second]
     opp_path.write_text(json.dumps(data), encoding="utf-8")

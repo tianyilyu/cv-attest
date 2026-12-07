@@ -1,142 +1,87 @@
-# cv-attest（简体中文）
+# cv-attest
 
-[![CI](https://github.com/tianyilyu/cv-attest/actions/workflows/ci.yml/badge.svg)](https://github.com/tianyilyu/cv-attest/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](pyproject.toml)
+[English](README.md) | [简体中文](README_ZH.md)
 
-**[English](README.md) | [简体中文](README_ZH.md)**
+以 SHA-256 锁定简历原件，通过确定性控件填写、保存与提交门禁、重载回读校验，维护官网简历与岗位投递记录。支持 Python 3.10+，采用 MIT 许可。
 
-**锚定简历原件、自带口径门禁、保存后强制回读校验的官网简历同步与预投递辅助引擎。**
+引擎仓库只保留合成测试数据和公开站点机制。个人事实、简历、内推链接、凭据及浏览器产物应放入独立私有工作区。
 
-绝大多数自动填表工具都在做“AI 自由改写 + 盲填表单”，却忽略了国内大厂网申系统（飞书招聘、MokaHR、Element UI、Fusion Design、Brick UI）最致命的工程问题：
-1. **口径悄悄漂移**：衍生文案把 `50+` 改写成 `50余`，甚至把 `Contributor` 越界吹成 `主导` / `一作`；
-2. **前端假写入与“解析并覆盖”陷阱**：React 受控框不触发事件冒泡导致保存无效；上传 PDF 后误点 `解析并覆盖` / `是，覆盖掉` / `解析填充并覆盖` 清空精修时间线甚至删掉身份证与城市；
-3. **只写不验与盲目提交**：表单表面填进去了，重载查看页却仍是旧附件；或不同厂的“单流程锁”被误触提交锁死。
+## 安装与初始化
 
-**`cv-attest` 的三条硬原则：**
-- **不加东西（`lint`）**：用 SHA-256 锁定 `resume.tex` 与原 PDF，由确定性门禁自动拦截无源数字、禁用越界词和字数超限；
-- **不丢东西（`sync`）**：通过本地持久化浏览器驱动受控表单并显式隔离危险覆盖按钮；
-- **有证据（`readback` & `apply`）**：保存后强制重载查看页逐项回读验证；岗位投递（`apply`）强制停在提交前人工确认门，观察到真实回执才记为 `submitted`。
-
----
-
-## 架构设计：引擎与私有工作区双仓库解耦
-
-`cv-attest` 仓库本身**零个人隐私**。任何人 clone 之后，运行 `cv-attest init` 即可在本地生成完全属于自己的私有工作区（例如 `my_job_search/`），保存简历指针、事实配置、脱敏账号提示与投递台账：
-
-```mermaid
-flowchart LR
-  A["权威简历原件<br/>(resume.tex + PDF, SHA-256)"] --> B["facts.yaml + 口径门禁<br/>(cv-attest lint)"]
-  B --> C["指纹锁定填写包<br/>(cv-attest packet)"]
-  D["ATS 站点适配器<br/>(builtin_adapters/*.yaml)"] --> E["更新差异计划<br/>(cv-attest plan)"]
-  C --> E
-  E --> F["Playwright 执行器<br/>(人工登录 & 保存门禁)"]
-  F --> G["重载查看页<br/>(自动化回读断言)"]
-  C --> H["预投递填表门禁<br/>(cv-attest apply)"]
-  I["岗位与投递台账<br/>(data/*.json)"] --> J["离线静态看板<br/>(cv-attest dashboard)"]
-```
-
-```text
-你的个人目录/
-├── cv-attest/          # 本开源引擎（MIT，零个人隐私数据）
-└── my_job_search/      # 运行 `cv-attest init` 生成的私有工作区（private/ 已配置 gitignore）
-    ├── profile/        # resume_source.json (SHA-256)、facts.yaml、preferences.json、apply_answers.yaml
-    ├── data/           # opportunities.json、company_sources.json、applications.json、portal_maintenance.json
-    ├── portal_adapters/# 可覆盖或扩展的本地站点适配器
-    └── private/        # 本机生成填写包、脱敏账号提示与持久化浏览器配置（永不入库）
-```
-
----
-
-## 其他人 Clone 后的完整本地使用流程
-
-### 第一步：安装 `cv-attest`
-
-```bash
-git clone https://github.com/tianyilyu/cv-attest.git
-cd cv-attest
-uv venv .venv --python 3.12
-uv pip install --python .venv/bin/python -e ".[dev]"
+~~~bash
+python -m venv .venv
+.venv/bin/python -m pip install -e ".[dev]"
 .venv/bin/playwright install chromium
-```
+.venv/bin/cv-attest init ../career_workspace
+~~~
 
-### 第二步：一键初始化个人私有工作区
+初始化生成事实模板、偏好、台账和看板模板。配置 profile/resume_source.json 中 PDF、可选 TeX 路径及 SHA-256，核对 profile/facts.yaml。初始化路径与指纹为待替换占位符；教育、工作、项目、多版本自评和技能均从事实文件派生。
 
-将个人求职数据放在 `cv-attest` 之外的独立目录中：
+~~~bash
+cv-attest --workspace ../career_workspace lint
+cv-attest --workspace ../career_workspace packet
+cv-attest --workspace ../career_workspace validate
+cv-attest --workspace ../career_workspace plan bytedance_campus
+cv-attest --workspace ../career_workspace sync bytedance_campus
+cv-attest --workspace ../career_workspace dashboard
+~~~
 
-```bash
-.venv/bin/cv-attest init ../my_job_search
-cd ../my_job_search
-```
+Lint 检查指纹、日期、数字溯源、禁用词和选中文案长度。普通 lint 与计划生成保留长度警告，计划同时记录阻断错误；sync 针对目标适配器严格检查，超限时在启动浏览器前停止。通过工作区适配器选择有事实依据的短版。Validate 离线检查偏好、岗位、投递与门户记录。Dashboard 验证台账并转义嵌入 JSON 与页面动态字符串。
 
-### 第三步：接入你自己的简历与事实约束
+## 表单探测与适配器生成
 
-1. 计算你的权威 PDF（及可选的 `resume.tex`）SHA-256 指纹并填入 `profile/resume_source.json`：
-   ```bash
-   shasum -a 256 /path/to/your_cv.pdf /path/to/your_resume.tex
-   ```
-2. 编辑 `profile/facts.yaml`：填写教育、实习/工作多版本描述（如针对腾讯 1000 字限制的短版与全量版）以及禁用红线词（`global_forbidden_phrases`）。
-3. 编辑 `profile/preferences.json`（毕业届次、城市偏好、实习时长约束）与 `profile/apply_answers.yaml`（到岗日、内推码等网申常见回答）。
+~~~bash
+cv-attest --workspace ../career_workspace inspect example_portal \
+  --url "https://jobs.example.invalid/profile/edit" --mode sync
+cv-attest --workspace ../career_workspace adapter generate example_portal \
+  --schema ../career_workspace/private/forms/example_portal.json
+cv-attest --workspace ../career_workspace adapter validate example_portal \
+  --schema ../career_workspace/private/forms/example_portal.json --strict
+~~~
 
-### 第四步：校验、生成计划、同步与跟踪
+Inspect 使用 private/browser_profile/<portal_id> 持久化会话，交互模式等待人工登录。支持 --headless、--cdp-url、--mode sync|apply、--out。一次 DOM 求值抽取可见字段、隐藏文件框、标签、选择器、匹配数量、选项、按钮、板块及 SHA-256 结构指纹，排除字段预填值。默认写入 private/forms/<portal_id>.json，权限为 0600。
 
-```bash
-# 1. 运行指纹校验 + 数字溯源 + 红线词 + 站点字数预算门禁
-/path/to/cv-attest/.venv/bin/cv-attest --workspace . lint
+Adapter generate 默认输出 portal_adapters/<portal_id>.yaml，支持 --out 与 --mode。草稿状态为 unverified，apply 草稿保持投递动作关闭。检查 observed_notes 中的未映射字段、长度限制、保存/提交按钮、回执与回读规则。Adapter validate 拒绝未知键，要求 readback_verified 配有回读规则，并对可选探测结果中的缺失、多匹配选择器报警；--strict 将这些警告升级为错误。
 
-# 2. 生成锁定源指纹的私有填写包 private/portal_packet.json
-/path/to/cv-attest/.venv/bin/cv-attest --workspace . packet
+## 同步、控件与回读
 
-# 3. 零联网预览指定官网的字段级同步计划
-/path/to/cv-attest/.venv/bin/cv-attest --workspace . plan bytedance_campus
+控件支持文本、textarea、React 原生 setter 与 input/change/blur 事件、月份输入与范围、精确日期、原生/自定义下拉框、复选框及上传。教育、工作与项目按索引更新已有记录。精确到日的日期需要事实提供具体日期。Required 字段缺失或失败会阻断保存。
 
-# 4. 启动本地持久化浏览器：人工登录 -> 自动填表避险 -> 人工确认保存 -> 重载回读验收
-/path/to/cv-attest/.venv/bin/cv-attest --workspace . sync bytedance_campus
+上传会自动解析覆盖字段的网站应配置 upload_before_fill: true，先上传再填写，通过 parse_dismiss_selector 等待最多 1500 毫秒关闭解析提示。破坏性控件配置 never_click hazard，引擎检查选择器别名与嵌套目标。请求保存时必须配置 save_button 或 section_save_buttons；分段按钮按 YAML 顺序执行，最后执行全局保存。
 
-# 5. 辅助填写具体岗位申请表（默认停在提交前人工确认门，不自动提交）
-/path/to/cv-attest/.venv/bin/cv-attest --workspace . apply deepseek \
-  --job-url "https://app.mokahr.com/social-recruitment/high-flyer/140576#/job/<uuid>" \
-  --job-id "<uuid>"
+回读支持 route: view|edit 与 value_source: inner_text|input_value，保存后重载对应路由。匹配模式为 exact、contains、regex_nonempty、timestamp_after、count_at_least。时间戳按日期/时间解析，与截断到分钟的运行开始时间比较；数量检查比较选择器匹配数量与填写包板块数量。路径支持 contact.*、education[i].*、employment[i].*、projects[i].*、self_evaluation.text、skills.text、attachment.filename、板块 .count 和 run_started_at。
 
-# 6. 校验岗位台账（保留 Moka #/job/<uuid> 片段）并生成离线看板 dashboard.html
-/path/to/cv-attest/.venv/bin/cv-attest --workspace . dashboard
-```
+报告状态为 verified、incomplete、blocked。Verified 要求实际保存、配置的回读全部通过、零错误、无必填跳过。只读适配器在启动浏览器前阻断同步。CLI 仅在验证成功，或交互中明确拒绝保存且零错误、无必填跳过时退出 0。无 --auto-save 的无头同步保持 incomplete，退出 1。
 
----
+## 投递门禁与台账
 
-## 已实测沉淀的官网适配器矩阵
+为岗位建立已复核的工作区适配器：
 
-| 招聘门户 / ATS 体系 | 适配器 ID | 状态 | 实测关键坑点与约束 |
-|---|---|---|---|
-| 字节跳动校园招聘（飞书 ATSX） | `bytedance_campus` | `readback_verified` | `#formily-item-internship_list`、React 受控框、屏蔽 `[data-test="parseResume"]`、无独立技能栏 |
-| 腾讯校园招聘（自研 Element UI） | `tencent_campus` | `readback_verified` | 实习描述硬上限 `1000` 字、补充信息 `500` 字、日期精确到 `YYYY-MM-DD`、全局单流程锁、屏蔽 `解析并填写` |
-| MiniMax 校园招聘（飞书 ATSX） | `minimax_campus` | `readback_verified` | 独立飞书租户、登录默认 `+852` 区号、无自评/技能栏、屏蔽 `[data-test="parseResume"]` |
-| 阿里巴巴校园招聘（Fusion Design） | `alibaba_campus` | `readback_verified` | 拒绝弹窗 `是，覆盖掉`、硕士必填 `* 实验室` 与 `* 导师`、分板块 `保存` |
-| 百度校园招聘（Brick UI） | `baidu_campus` | `readback_verified` | 屏蔽 `.tip-btn__w2mhX`（`解析填充并覆盖`）、实习生简历须填 `工作经历*` 与 `项目经验*` |
-| DeepSeek（MokaHR） | `deepseek` | `selectors_verified` | 实核无独立“我的简历”中心，仅在岗位投递流程中填写；保留 `#/job/<uuid>` |
-| 小红书招聘（自研） | `xiaohongshu` | `selectors_verified` | 实核无独立“我的简历”中心，仅在岗位投递流程中填写 |
-| MokaHR 通用模板 | `mokahr_template` | `unverified` | 保留 `#/job/<uuid>` 片段与 AntD 日期控件提示的通用模板 |
+~~~bash
+cv-attest --workspace ../career_workspace inspect example_apply \
+  --url "https://jobs.example.invalid/#/job/synthetic-job" --mode apply
+cv-attest --workspace ../career_workspace adapter generate example_apply --mode apply \
+  --schema ../career_workspace/private/forms/example_apply.json
+# 复核选择器，配置 receipt_selector，显式开启投递门禁。
+cv-attest --workspace ../career_workspace apply example_apply \
+  --job-url "https://jobs.example.invalid/#/job/synthetic-job" --job-id synthetic-job --program routine
+~~~
 
-贡献新站点适配器请参见 [docs/ADAPTERS.md](docs/ADAPTERS.md)。
+Apply 同时要求 scope: maintenance_and_apply、application_actions_enabled: true 和 apply 配置。实际提交还要求 profile/preferences.json 中 application_submission_enabled: true。初始化工作区默认关闭该偏好；已有最小工作区省略时兼容默认 true。--confirm-submit 显式请求提交，交互运行也可在提示处确认。必填字段、提交按钮与偏好均在点击前检查。
 
----
+Apply answers 兼容平铺字典、common 公共回答和 routine/summer 分组，通过 --program 选择。回执可见、非空且区别于点击前文本才记录 submitted。已点击但缺少新回执时记录 submission_unknown 并退出 1。已提交、未确认、面试和 offer 记录阻止重复提交；显式 --allow-repeat-submission 可放行重试。
 
-## 隐私与安全保障
+Data/applications.json 按 (company, official_job_id) 保留只追加的 attempts。后续草稿保留已提交、未确认、面试、offer 状态与既有回执及历史元数据。报告、截图与浏览器会话存放在 private/。
 
-- **零凭据存储**：密码、短信验证码、Cookie 与 Token 绝不写入任何仓库文件；`private/browser_profile/` 与 `private/accounts.json`（仅脱敏账号提示）严格受 `.gitignore` 保护。
-- **源指纹强锁定（Fail-Closed）**：一旦原 PDF 或 `resume.tex` 发生变更，`lint`、`packet`、`plan`、`sync`、`apply` 均会拒绝运行，直到你核对更新 `facts.yaml` 与 `resume_source.json`。
-- **禁止未授权提交**：`cv-attest apply` 默认在点击提交前停机并仅记录 `draft`，只有人工确认放行且捕获到真实回执才记为 `submitted`。
-- **离线看板隔离**：`cv-attest dashboard` 永不读取 `private/`，并对内嵌 JSON 做安全转义。
+## 适配器与测试
 
-## 测试范围与真实性说明
+内置模板覆盖字节、MiniMax、腾讯、阿里、百度、DeepSeek、小红书与 MokaHR。使用前对照当前登录态页面复核选择器及状态元数据。Deepseek 和 xiaohongshu 为只读适配器，禁止同步修改与投递。Adapters/*.yaml 与 src/cv_attest/builtin_adapters/*.yaml 必须逐字节一致。详见 [docs/ADAPTERS.md](docs/ADAPTERS.md)。
 
-```bash
-.venv/bin/pytest -v
-```
+~~~bash
+.venv/bin/python -m pytest -q -m "not local_http"
+.venv/bin/python -m pytest -q -m local_http
+.venv/bin/python -m compileall -q src tests
+.venv/bin/cv-attest --help
+~~~
 
-- **自动化测试（CI）**：覆盖指纹锁定、LaTeX 文本剥离、数字/红线/日期/`field_bank` 一致性门禁、`cv-attest init` 脚手架、`cv-attest apply` 提交前人工门禁，以及基于 **本地 Mock ATS HTML 表单** 的 Playwright 多段实习写入、覆盖弹窗避险与回读端到端测试。
-- **真实官网验证说明**：内置适配器（`builtin_adapters/*.yaml`）中的选择器、字数上限（如 `1000` / `500` / `3000`）与覆盖弹窗控件均经过真实已登录浏览器会话实测与回读确认；在真实官网使用 `cv-attest sync` 时，请保持人工登录与保存前复核门禁。
-
-## 开源许可
-
-MIT
+第一组为离线单元与脚手架测试。第二组为 Playwright Chromium 本地 HTTP 模拟站点测试，需要 localhost 绑定、连接和浏览器进程权限。全部夹具使用合成数据；环境拒绝这些操作时测试保留失败结果。

@@ -2,11 +2,8 @@
 
 from __future__ import annotations
 
-import functools
 import hashlib
-import http.server
 import json
-import threading
 from pathlib import Path
 
 import pytest
@@ -44,19 +41,8 @@ MOCK_APPLY_HTML = """<!doctype html>
 
 
 @pytest.fixture()
-def mock_apply_server(tmp_path: Path):
-    web_dir = tmp_path / "apply_web"
-    web_dir.mkdir()
-    (web_dir / "apply.html").write_text(MOCK_APPLY_HTML, encoding="utf-8")
-    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(web_dir))
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield f"http://127.0.0.1:{server.server_port}/apply.html"
-    finally:
-        server.shutdown()
-        server.server_close()
+def mock_apply_server(serve_html):
+    return serve_html(MOCK_APPLY_HTML, "apply.html")
 
 
 def test_cli_init_scaffolds_end_to_end_workspace(tmp_path: Path):
@@ -73,7 +59,7 @@ def test_cli_init_scaffolds_end_to_end_workspace(tmp_path: Path):
     )
     pdf = ws / "profile" / "my_cv.pdf"
     pdf_bytes = build_minimal_pdf(
-        ["Your Name", "13800138000", "you@example.com", "100GB corpus 99% test coverage"]
+        ["Your Name", "00000000000", "candidate@example.invalid", "100GB corpus 99% test coverage"]
     )
     pdf.write_bytes(pdf_bytes)
 
@@ -86,10 +72,13 @@ def test_cli_init_scaffolds_end_to_end_workspace(tmp_path: Path):
 
     assert cli_main(["--workspace", str(ws), "lint"]) == 0
     assert cli_main(["--workspace", str(ws), "packet"]) == 0
+    assert cli_main(["--workspace", str(ws), "validate"]) == 0
+    assert cli_main(["--workspace", str(ws), "plan", "bytedance_campus"]) == 0
     assert cli_main(["--workspace", str(ws), "dashboard"]) == 0
     assert (ws / "dashboard.html").exists()
 
 
+@pytest.mark.local_http
 def test_apply_pauses_before_submit_by_default_and_logs_receipt_when_confirmed(
     sample_workspace: Path, mock_apply_server: str
 ):
@@ -146,7 +135,36 @@ def test_apply_pauses_before_submit_by_default_and_logs_receipt_when_confirmed(
     )
     assert sub_report.submit_executed is True
     assert sub_report.status_recorded == "submitted"
-    assert "RECEIPT-APP-2026-888:Alex Chen:alex_chen_cv.pdf" in (sub_report.receipt_reference or "")
+    assert "RECEIPT-APP-2026-888:Synthetic Candidate:synthetic_cv.pdf" in (sub_report.receipt_reference or "")
     apps = json.loads((sample_workspace / "data" / "applications.json").read_text(encoding="utf-8"))
     assert apps[0]["status"] == "submitted"
     assert apps[0]["receipt_reference"] == sub_report.receipt_reference
+
+
+@pytest.mark.local_http
+@pytest.mark.parametrize('receipt_mode', ['unchanged', 'hidden', 'missing'])
+def test_apply_unknown_receipts_block_repeat_and_preserve_attempts(sample_workspace, serve_html, receipt_mode):
+    initial = '<div id="receipt" style="display:none"></div>'
+    if receipt_mode == 'unchanged':
+        html = MOCK_APPLY_HTML.replace(initial, '<div id="receipt">EXISTING-SYNTHETIC-RECEIPT</div>')
+        html = html.replace("'RECEIPT-APP-2026-888:' + n + ':' + f", "'EXISTING-SYNTHETIC-RECEIPT'")
+    elif receipt_mode == 'hidden':
+        html = MOCK_APPLY_HTML.replace(".style.display = 'block'", ".style.display = 'none'")
+    else:
+        html = MOCK_APPLY_HTML.replace(initial, '')
+    url = serve_html(html, 'receipt.html')
+    adapter = PortalAdapter.model_validate({
+        'portal_id': 'synthetic_receipt', 'company': 'Synthetic Company', 'site': '127.0.0.1', 'entry_url': url,
+        'scope': 'maintenance_and_apply', 'application_actions_enabled': True,
+        'apply': {'submit_button': {'selector': '#submit-btn'}, 'receipt_selector': '#receipt'},
+    })
+    packet = build_portal_packet(sample_workspace)
+    first = run_pre_submit_apply(sample_workspace, packet, adapter, job_url=url, official_job_id='synthetic-job', headless=True, confirm_submit=True)
+    assert first.submit_executed and first.outcome == first.status_recorded == 'submission_unknown'
+    second = run_pre_submit_apply(sample_workspace, packet, adapter, job_url=url, official_job_id='synthetic-job', headless=True, confirm_submit=True)
+    assert second.outcome == 'blocked' and not second.submit_executed
+    draft = run_pre_submit_apply(sample_workspace, packet, adapter, job_url=url, official_job_id='synthetic-job', headless=True)
+    assert draft.outcome == 'draft'
+    row = json.loads((sample_workspace / 'data' / 'applications.json').read_text())[0]
+    assert row['status'] == 'submission_unknown'
+    assert [attempt['outcome'] for attempt in row['attempts']] == ['submission_unknown', 'blocked', 'draft']

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from datetime import date
 from pathlib import Path
 from typing import Iterable
 
@@ -51,6 +52,8 @@ def _expand_allowed_tokens(ground_truth_text: str, facts: FactsConfig) -> set[st
         allowed |= extract_numeric_tokens(f"{edu.start_month} {edu.end_month}")
     for emp in facts.employment:
         allowed |= extract_numeric_tokens(f"{emp.start_month} {emp.end_month}")
+    for project in facts.projects:
+        allowed |= extract_numeric_tokens(f"{project.start_month} {project.end_month}")
     for extra in facts.guardrails.allowed_extra_numbers:
         allowed.add(normalize_numeric_token(extra))
     for src, eqs in facts.guardrails.numeric_equivalents.items():
@@ -102,6 +105,8 @@ def _check_text_block(
 def run_guardrails(
     workspace: Path,
     adapters: list[PortalAdapter] | None = None,
+    *,
+    strict_adapter_limits: bool = False,
 ) -> LintReport:
     """Run fact-grounding, date consistency, field_bank checks, and portal length limits."""
     source = load_resume_source(workspace)
@@ -120,6 +125,47 @@ def run_guardrails(
     global_forbidden = facts.guardrails.global_forbidden_phrases
 
     issues: list[LintIssue] = []
+
+    for section in ("education", "employment", "projects"):
+        for index, entry in enumerate(getattr(facts, section)):
+            location = f"{section}[{index}]"
+            valid_months = True
+            for key in ("start_month", "end_month"):
+                value = getattr(entry, key)
+                try:
+                    if not re.fullmatch(r"\d{4}-\d{2}", value):
+                        raise ValueError(value)
+                    date.fromisoformat(value + "-01")
+                except ValueError:
+                    valid_months = False
+                    issues.append(LintIssue(
+                        severity="error", rule="date_consistency", location=f"{location}.{key}",
+                        token=value, message=f"Invalid YYYY-MM date: {value}.",
+                    ))
+            if valid_months and entry.start_month > entry.end_month:
+                issues.append(LintIssue(
+                    severity="error", rule="date_consistency", location=location,
+                    message="start_month exceeds end_month.",
+                ))
+
+    for index, education in enumerate(facts.education):
+        for key in ("school", "faculty", "major", "degree", "status", "highlights", "start_month", "end_month"):
+            issues.extend(_check_text_block(
+                location=f"education[{index}].{key}", text=getattr(education, key) or "",
+                allowed_numbers=allowed_numbers,
+                forbidden_phrases=[*global_forbidden, *education.forbidden_phrases],
+                enforce_numbers=enforce_numbers,
+            ))
+
+    for project in facts.projects:
+        blocks = [(key, getattr(project, key) or "") for key in ("name", "role", "start_month", "end_month")]
+        for key, text in [*blocks, *project.variants.items()]:
+            issues.extend(_check_text_block(
+                location=f"projects.{project.id}.{key}", text=text,
+                allowed_numbers=allowed_numbers,
+                forbidden_phrases=[*global_forbidden, *project.forbidden_phrases],
+                enforce_numbers=enforce_numbers,
+            ))
 
     for variant_name, text in facts.summary_variants.items():
         issues.extend(
@@ -194,32 +240,28 @@ def run_guardrails(
             )
 
     for adapter in adapters or []:
-        if adapter.self_evaluation and adapter.self_evaluation.max_chars:
-            limit = adapter.self_evaluation.max_chars
-            for variant_name, text in facts.summary_variants.items():
-                if len(text) > limit:
-                    issues.append(
-                        LintIssue(
-                            severity="warning",
-                            rule="length_exceeds_adapter_limit",
-                            location=f"summary_variants.{variant_name} -> {adapter.portal_id}.self_evaluation",
-                            message=f"Length {len(text)} exceeds adapter max_chars={limit}.",
-                        )
-                    )
-        if adapter.employment and adapter.employment.description.max_chars:
-            limit = adapter.employment.description.max_chars
-            for emp in facts.employment:
-                chosen_variant = adapter.employment.variant_map.get(emp.id, emp.default_variant)
-                desc = emp.variants.get(chosen_variant, "")
-                if len(desc) > limit:
-                    issues.append(
-                        LintIssue(
-                            severity="warning",
-                            rule="length_exceeds_adapter_limit",
-                            location=f"employment.{emp.id}.{chosen_variant} -> {adapter.portal_id}",
-                            message=f"Length {len(desc)} exceeds adapter max_chars={limit}.",
-                        )
-                    )
+        selected: list[tuple[str, str, int | None]] = []
+        summary_variant = "full" if "full" in facts.summary_variants else next(iter(facts.summary_variants), "")
+        for name, text in (("self_evaluation", facts.summary_variants.get(summary_variant, "")), ("skills", facts.skills)):
+            spec = getattr(adapter, name)
+            if spec:
+                selected.append((name, text, spec.max_chars))
+        for name in ("employment", "projects"):
+            spec = getattr(adapter, name)
+            if spec and spec.description:
+                for entry in getattr(facts, name):
+                    default = entry.variants.get(entry.default_variant) or next(iter(entry.variants.values()), "")
+                    variant = spec.variant_map.get(entry.id)
+                    text = entry.variants.get(variant, default) if variant else default
+                    selected.append((f"{name}.{entry.id}.description", text, spec.description.max_chars))
+        for location, text, limit in selected:
+            if limit is not None and len(text) > limit:
+                issues.append(LintIssue(
+                    severity="error" if strict_adapter_limits else "warning",
+                    rule="length_exceeds_adapter_limit",
+                    location=f"{adapter.portal_id}.{location}",
+                    message=f"Length {len(text)} exceeds adapter max_chars={limit}.",
+                ))
 
     error_count = sum(1 for item in issues if item.severity == "error")
     warning_count = sum(1 for item in issues if item.severity == "warning")

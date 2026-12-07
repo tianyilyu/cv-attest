@@ -26,7 +26,7 @@ DEFAULT_OFFICIAL_DOMAINS = (
 TIERS = {"official_browser", "official_text", "official_index", "third_party_lead"}
 STATUSES = {"open_observed", "unverified", "closed_confirmed"}
 QUALIFICATIONS = {"meets_stated_graduation", "needs_confirmation", "ineligible"}
-APPLICATION_STATUSES = {"draft", "submitted", "interview", "offer", "rejected", "withdrawn"}
+APPLICATION_STATUSES = {"draft", "submitted", "submission_unknown", "interview", "offer", "rejected", "withdrawn"}
 
 
 def _require(condition: bool, message: str) -> None:

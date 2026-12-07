@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class ContactInfo(BaseModel):
@@ -25,6 +25,18 @@ class EducationEntry(BaseModel):
     end_month: str
     end_is_expected: bool = False
     highlights: str | None = None
+    forbidden_phrases: list[str] = Field(default_factory=list)
+
+
+class ProjectEntry(BaseModel):
+    id: str
+    name: str
+    role: str | None = None
+    start_month: str
+    end_month: str
+    default_variant: str = "compact"
+    variants: dict[str, str] = Field(default_factory=dict)
+    forbidden_phrases: list[str] = Field(default_factory=list)
 
 
 class EmploymentEntry(BaseModel):
@@ -66,6 +78,7 @@ class FactsConfig(BaseModel):
     contact: ContactInfo
     education: list[EducationEntry]
     employment: list[EmploymentEntry]
+    projects: list[ProjectEntry] = Field(default_factory=list)
     summary_variants: dict[str, str] = Field(default_factory=dict)
     skills: str = ""
     unknown_fields_do_not_invent: list[str] = Field(default_factory=list)
@@ -94,6 +107,11 @@ class PortalEmploymentPacket(BaseModel):
     variants: dict[str, str] = Field(default_factory=dict)
 
 
+class PortalProjectPacket(ProjectEntry):
+    description: str
+    description_characters: int
+
+
 class PortalPacket(BaseModel):
     schema_version: str = "2.0"
     derived_on: str
@@ -105,6 +123,7 @@ class PortalPacket(BaseModel):
     contact: ContactInfo
     education: list[EducationEntry]
     employment: list[PortalEmploymentPacket]
+    projects: list[PortalProjectPacket] = Field(default_factory=list)
     summary_variants: dict[str, str]
     skills: str
     attachment: AttachmentInfo
@@ -113,6 +132,8 @@ class PortalPacket(BaseModel):
 
 
 class SelectorSpec(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     selector: str
     widget: Literal[
         "text_input",
@@ -121,21 +142,28 @@ class SelectorSpec(BaseModel):
         "month_picker",
         "date_input",
         "select_dropdown",
+        "checkbox",
         "file_upload",
     ] = "text_input"
-    max_chars: int | None = None
+    max_chars: int | None = Field(default=None, ge=0)
+    end_selector: str | None = None
+    clear_before_fill: bool = True
     required: bool = False
     date_format: Literal["YYYY-MM", "YYYY-MM-DD"] = "YYYY-MM"
     notes: str | None = None
 
 
 class BasicInfoAdapterSpec(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     name: SelectorSpec | None = None
     email: SelectorSpec | None = None
     mobile: SelectorSpec | None = None
 
 
 class EmploymentAdapterSpec(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     list_selector: str
     item_selector: str | None = None
     title: SelectorSpec
@@ -147,20 +175,57 @@ class EmploymentAdapterSpec(BaseModel):
     variant_map: dict[str, str] = Field(default_factory=dict)
 
 
+class EducationAdapterSpec(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    list_selector: str
+    item_selector: str | None = None
+    school: SelectorSpec | None = None
+    faculty: SelectorSpec | None = None
+    major: SelectorSpec | None = None
+    degree: SelectorSpec | None = None
+    start_month: SelectorSpec | None = None
+    end_month: SelectorSpec | None = None
+    date_group_selector: str | None = None
+    highlights: SelectorSpec | None = None
+
+
+class ProjectAdapterSpec(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    list_selector: str
+    item_selector: str | None = None
+    name: SelectorSpec | None = None
+    role: SelectorSpec | None = None
+    start_month: SelectorSpec | None = None
+    end_month: SelectorSpec | None = None
+    date_group_selector: str | None = None
+    description: SelectorSpec | None = None
+    variant_map: dict[str, str] = Field(default_factory=dict)
+
+
 class HazardRule(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     selector: str
     action: Literal["never_click", "warn"] = "never_click"
     reason: str
 
 
 class ReadbackFieldSpec(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     name: str
     selector: str
     expected_from: str
-    match_mode: Literal["exact", "contains", "regex_nonempty", "timestamp_after"] = "contains"
+    route: Literal["view", "edit"] = "view"
+    value_source: Literal["inner_text", "input_value"] = "inner_text"
+    match_mode: Literal["exact", "contains", "regex_nonempty", "timestamp_after", "count_at_least"] = "contains"
 
 
 class PortalRules(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     single_active_application_lock: bool | None = None
     profile_shared_scope: str = "unverified"
     attachment_overwrites_history: str = "unverified"
@@ -168,6 +233,8 @@ class PortalRules(BaseModel):
 
 
 class ApplySpec(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     attachment: SelectorSpec | None = None
     answers: dict[str, SelectorSpec] = Field(default_factory=dict)
     submit_button: SelectorSpec | None = None
@@ -175,6 +242,8 @@ class ApplySpec(BaseModel):
 
 
 class PortalAdapter(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     portal_id: str
     company: str
     ats_family: Literal["feishu_atsx", "mokahr", "tencent_join", "custom"] = "custom"
@@ -189,12 +258,16 @@ class PortalAdapter(BaseModel):
     verified_on: str | None = None
     adapter_status: Literal["unverified", "selectors_verified", "readback_verified"] = "unverified"
     attachment: SelectorSpec | None = None
+    upload_before_fill: bool = False
     parse_dismiss_selector: str | None = None
     basic_info: BasicInfoAdapterSpec | None = None
     self_evaluation: SelectorSpec | None = None
     skills: SelectorSpec | None = None
     save_button: SelectorSpec | None = None
+    section_save_buttons: dict[str, SelectorSpec] = Field(default_factory=dict)
     employment: EmploymentAdapterSpec | None = None
+    education: EducationAdapterSpec | None = None
+    projects: ProjectAdapterSpec | None = None
     apply: ApplySpec | None = None
     hazards: list[HazardRule] = Field(default_factory=list)
     readback_checks: list[ReadbackFieldSpec] = Field(default_factory=list)

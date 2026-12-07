@@ -7,16 +7,17 @@ profile_view_url: https://vrfi1sk8a0.jobs.feishu.cn/379481/resume/view
 profile_edit_url: https://vrfi1sk8a0.jobs.feishu.cn/379481/resume/edit
 scope: resume_maintenance_only
 application_actions_enabled: false
-verified_on: "2026-12-02"
+verified_on: '2026-12-02'
 adapter_status: readback_verified
 attachment:
-  selector: 'div.uploadResume[data-test="uploadResume"] input[type="file"]'
+  selector: div.uploadResume[data-test="uploadResume"] input[type="file"]
   widget: file_upload
-  notes: "No data-cy attribute; renders span.uploadResume-updateHint-parse[data-test='parseResume'] after upload."
+  notes: No data-cy attribute; renders span.uploadResume-updateHint-parse[data-test='parseResume']
+    after upload.
 save_button:
-  selector: 'button[data-test="saveResumeBtn"]'
+  selector: button[data-test="saveResumeBtn"]
   widget: text_input
-  notes: "Labeled 完成 on create/edit."
+  notes: Labeled 完成 on create/edit.
 employment:
   list_selector: '#formily-item-internship_list'
   item_selector: '[class*="apply-form-array-card__"]'
@@ -28,41 +29,56 @@ employment:
     widget: react_controlled
   date_group_selector: '#formily-item-internship_list #formily-item-start_end_time'
   start_month:
-    selector: '#formily-item-start_end_time input'
+    selector: '#formily-item-start_end_time'
     widget: month_picker
-    notes: "Month-level YYYY-MM inputs with .ud__picker__cell-interactive-area calendar."
+    notes: Month-level YYYY-MM inputs with .ud__picker__cell-interactive-area calendar.
   description:
-    selector: 'textarea[data-form-field-id="desc"]'
+    selector: textarea[data-form-field-id="desc"]
     widget: react_controlled
 hazards:
-  - selector: '[data-test="parseResume"]'
-    action: never_click
-    reason: "Clicking 解析并覆盖 can overwrite curated dates, titles, and descriptions."
+- selector: '[data-test="parseResume"]'
+  action: never_click
+  reason: Clicking 解析并覆盖 can overwrite curated dates, titles, and descriptions.
 readback_checks:
-  - name: last_updated
-    selector: '.resumeView-lastUpdate-time'
-    expected_from: attachment.filename
-    match_mode: regex_nonempty
-  - name: attachment_filename
-    selector: 'p.resumeItem-title'
-    expected_from: attachment.filename
-    match_mode: contains
-  - name: attachment_timestamp
-    selector: 'div.resumeItem-date, .resumeItem-date'
-    expected_from: attachment.filename
-    match_mode: regex_nonempty
+- name: last_updated
+  selector: .resumeView-lastUpdate-time
+  expected_from: run_started_at
+  match_mode: timestamp_after
+- name: attachment_filename
+  selector: p.resumeItem-title
+  expected_from: attachment.filename
+  match_mode: contains
+- name: attachment_timestamp
+  selector: div.resumeItem-date, .resumeItem-date
+  expected_from: run_started_at
+  match_mode: timestamp_after
+- name: employment_title
+  selector: '#formily-item-internship_list input[data-form-field-id="title"] >> nth=0'
+  expected_from: employment[0].title
+  route: edit
+  value_source: input_value
+  match_mode: exact
+- name: employment_description
+  selector: '#formily-item-internship_list textarea[data-form-field-id="desc"] >>
+    nth=0'
+  expected_from: employment[0].description
+  route: edit
+  value_source: input_value
+  match_mode: exact
 safety_rules:
-  - Never click [data-test="parseResume"] automatically.
-  - Keep 没有工作经历 checked unless full-time work exists.
-  - Reload /379481/resume/view after saving and verify attachment timestamp + online text persistence.
-  - Do not navigate to application forms or modify account/security settings.
+- Never click [data-test="parseResume"] automatically.
+- Keep 没有工作经历 checked unless full-time work exists.
+- Reload /379481/resume/view after saving and verify attachment timestamp + online
+  text persistence.
+- Do not navigate to application forms or modify account/security settings.
 portal_rules:
   single_active_application_lock: null
   profile_shared_scope: tenant_independent_feishu
   attachment_overwrites_history: unverified
   notes:
-    - "Login phone country code defaults to +852; switch to +86 for mainland numbers."
-    - "Unregistered phone numbers auto-create an account on OTP login."
-    - "No self_evaluation, skills, language, or social sections exist on this form."
+  - Login phone country code defaults to +852; switch to +86 for mainland numbers.
+  - Unregistered phone numbers auto-create an account on OTP login.
+  - No self_evaluation, skills, language, or social sections exist on this form.
 observed_notes:
-  - "2026-12-02: Created new profile, uploaded v3.2.2 PDF, saved (POST /api/v1/user/resumes/ HTTP 200), and verified via fresh reload of /view and /edit."
+- Independent Feishu tenant; inspect the form structure and verify persisted attachment
+  and text before use.

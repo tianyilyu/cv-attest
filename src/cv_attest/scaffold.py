@@ -42,15 +42,18 @@ header{background:#173c32;color:#fff;padding:24px;border-radius:12px;margin-bott
 <script id="project-data" type="application/json">__PROJECT_DATA__</script>
 <script>
 const data = JSON.parse(document.getElementById('project-data').textContent);
+const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({
+  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+}[char]));
 document.getElementById('meta').textContent =
   `Cohort ${data.preferences.target_graduation_cohort} · Checked ${data.dataset.checked_on} · Submitted apps: ${data.application_count}`;
 document.getElementById('opps').innerHTML = data.dataset.opportunities.length
   ? data.dataset.opportunities.map(o =>
-      `<div class="card"><strong>${o.company}</strong><h3>${o.title}</h3><p class="muted">${o.cities.join(' / ')} · ${o.fit}</p></div>`
+      `<div class="card"><strong>${escapeHtml(o.company)}</strong><h3>${escapeHtml(o.title)}</h3><p class="muted">${escapeHtml(o.cities.join(' / '))} · ${escapeHtml(o.fit)}</p></div>`
     ).join('')
   : '<div class="card muted">No opportunities recorded yet. Edit data/opportunities.json and run cv-attest dashboard.</div>';
 document.getElementById('sources').innerHTML = data.sources.sources.map(s =>
-  `<div class="card"><strong>${s.company}</strong><div class="muted">${s.coverage}</div><p>${s.notes}</p></div>`
+  `<div class="card"><strong>${escapeHtml(s.company)}</strong><div class="muted">${escapeHtml(s.coverage)}</div><p>${escapeHtml(s.notes)}</p></div>`
 ).join('');
 </script>
 </body>
@@ -93,8 +96,8 @@ def init_workspace(target_dir: Path, *, force: bool = False) -> dict[str, Any]:
     facts_template = {
         "contact": {
             "name": "Your Name",
-            "mobile": "13800138000",
-            "email": "you@example.com",
+            "mobile": "00000000000",
+            "email": "candidate@example.invalid",
         },
         "education": [
             {
@@ -128,6 +131,7 @@ def init_workspace(target_dir: Path, *, force: bool = False) -> dict[str, Any]:
         "summary_variants": {
             "short": "CS Master candidate focusing on LLM systems and data pipelines.",
         },
+        "projects": [],
         "skills": "Python, PyTorch, Spark, Ray",
         "unknown_fields_do_not_invent": ["ID numbers", "unverified metrics"],
         "guardrails": {
@@ -154,6 +158,7 @@ def init_workspace(target_dir: Path, *, force: bool = False) -> dict[str, Any]:
                 "general_duration_months": {"min": 3, "max": 6},
                 "current_routine_window": {"start_month": "2027-01", "planned_months": 3, "max_months": 3},
                 "automation_enabled": False,
+                "application_submission_enabled": False,
             },
             ensure_ascii=False,
             indent=2,
@@ -234,6 +239,7 @@ def init_workspace(target_dir: Path, *, force: bool = False) -> dict[str, Any]:
         "```bash\n"
         "cv-attest --workspace . lint\n"
         "cv-attest --workspace . packet\n"
+        "cv-attest --workspace . validate\n"
         "cv-attest --workspace . plan bytedance_campus\n"
         "cv-attest --workspace . sync bytedance_campus\n"
         "cv-attest --workspace . dashboard\n"

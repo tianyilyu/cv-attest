@@ -20,6 +20,7 @@ from cv_attest.models import (
     AttachmentInfo,
     FactsConfig,
     PortalEmploymentPacket,
+    PortalProjectPacket,
     PortalPacket,
     ResumeSourceConfig,
 )
@@ -194,6 +195,15 @@ def build_portal_packet(
         contact=facts.contact,
         education=facts.education,
         employment=employment_packets,
+        projects=[
+            PortalProjectPacket(
+                **project.model_dump(),
+                description=(text := project.variants.get(project.default_variant)
+                             or next(iter(project.variants.values()), "")),
+                description_characters=len(text),
+            )
+            for project in facts.projects
+        ],
         summary_variants=facts.summary_variants,
         skills=facts.skills,
         attachment=AttachmentInfo(

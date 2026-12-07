@@ -3,11 +3,37 @@
 from __future__ import annotations
 
 import hashlib
+import functools
+import http.server
 import json
+import threading
 from pathlib import Path
 
 import pytest
 import yaml
+
+
+@pytest.fixture()
+def serve_html(tmp_path: Path):
+    """Serve synthetic HTML on an ephemeral localhost port with joined cleanup."""
+    servers = []
+
+    def serve(html: str, filename: str = "portal.html") -> str:
+        directory = tmp_path / f"http_{len(servers)}"
+        directory.mkdir()
+        (directory / filename).write_text(html, encoding="utf-8")
+        handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(directory))
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        servers.append((server, thread))
+        thread.start()
+        return f"http://127.0.0.1:{server.server_port}/{filename}"
+
+    yield serve
+    for server, thread in reversed(servers):
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
 
 
 def build_minimal_pdf(text_lines: list[str]) -> bytes:
@@ -57,9 +83,9 @@ def sample_workspace(tmp_path: Path) -> Path:
         (ws / sub).mkdir(parents=True)
 
     tex_content = r"""
-\name{}{Alex Chen}
-\mobile{13800138000}
-\email{alex.chen.demo@example.com}
+\name{}{Synthetic Candidate}
+\mobile{00000000000}
+\email{candidate@example.invalid}
 \begin{abstract}
 LLM Pretraining Engineer focusing on 2.58T tokens corpus cleaning and sandbox code synthesis.
 \end{abstract}
@@ -74,15 +100,15 @@ LLM Pretraining Engineer focusing on 2.58T tokens corpus cleaning and sandbox co
 
     pdf_bytes = build_minimal_pdf(
         [
-            "Alex Chen",
-            "13800138000",
-            "alex.chen.demo@example.com",
+            "Synthetic Candidate",
+            "00000000000",
+            "candidate@example.invalid",
             "Demo University Computer Science 2026.09 - 2028.07",
             "Acme AI Pretraining Data Intern 2026.05 - 2026.11",
             "Built Ray + vLLM OCR pipeline delivering 2.58T tokens and 50+ unit checks.",
         ]
     )
-    pdf_path = ws / "profile" / "alex_chen_cv.pdf"
+    pdf_path = ws / "profile" / "synthetic_cv.pdf"
     pdf_path.write_bytes(pdf_bytes)
 
     pdf_sha = hashlib.sha256(pdf_bytes).hexdigest()
@@ -104,9 +130,9 @@ LLM Pretraining Engineer focusing on 2.58T tokens corpus cleaning and sandbox co
 
     facts = {
         "contact": {
-            "name": "Alex Chen",
-            "mobile": "13800138000",
-            "email": "alex.chen.demo@example.com",
+            "name": "Synthetic Candidate",
+            "mobile": "00000000000",
+            "email": "candidate@example.invalid",
         },
         "education": [
             {
@@ -169,12 +195,12 @@ LLM Pretraining Engineer focusing on 2.58T tokens corpus cleaning and sandbox co
                 "opportunities": [
                     {
                         "id": "demo-moka-1",
-                        "company": "DeepSeek",
-                        "official_job_id": "25dcb4d9-d250-43ce-8f56-159ddba47c10",
+                        "company": "Synthetic Company",
+                        "official_job_id": "synthetic-job-001",
                         "title": "Pretraining Researcher",
                         "cities": ["北京"],
-                        "url": "https://app.mokahr.com/social-recruitment/high-flyer/140576#/job/25dcb4d9-d250-43ce-8f56-159ddba47c10",
-                        "entry_url": "https://talent.deepseek.com/",
+                        "url": "https://synthetic.mokahr.com/recruitment/example/000000#/job/synthetic-job-001",
+                        "entry_url": "https://synthetic.mokahr.com/",
                         "type": "Intern",
                         "direction": "Pretraining Data",
                         "source_tier": "official_browser",
@@ -208,7 +234,7 @@ LLM Pretraining Engineer focusing on 2.58T tokens corpus cleaning and sandbox co
         json.dumps(
             {
                 "checked_on": "2026-12-01",
-                "sources": [{"company": "DeepSeek", "url": "https://talent.deepseek.com/", "coverage": "detail_verified", "notes": "ok"}],
+                "sources": [{"company": "Synthetic Company", "url": "https://synthetic.mokahr.com/", "coverage": "detail_verified", "notes": "ok"}],
             },
             indent=2,
         ),
