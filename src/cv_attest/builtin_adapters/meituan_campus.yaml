@@ -1,0 +1,84 @@
+portal_id: meituan_campus
+company: 美团校园招聘
+ats_family: custom
+site: zhaopin.meituan.com
+entry_url: https://zhaopin.meituan.com/web/campus
+profile_view_url: https://zhaopin.meituan.com/web/personal-center/resume-detail?type=campus&mode=view
+profile_edit_url: https://zhaopin.meituan.com/web/personal-center/resume-detail?type=campus&mode=edit
+scope: resume_maintenance_only
+application_actions_enabled: false
+verified_on: '2026-12-08'
+adapter_status: readback_verified
+upload_before_fill: true
+parse_dismiss_selector: button:has-text("否，仅做附件上传")
+attachment:
+  selector: main input[type="file"]
+  widget: file_upload
+  notes: Three hidden file inputs exist on edit page (photo, resume PDF, portfolio attachment). Triggers modal asking 是否需要对简历附件进行解析并填充下方简历内容？—select 否，仅做附件上传.
+save_button:
+  selector: button.save_btn.button.mtd-button.mtd-button-rect
+  widget: text_input
+  notes: Bottom sticky bar also requires checking input.mtd-checkbox-input[type="checkbox"] (我已阅读并同意《个人信息保护隐私政策》) before clicking 保存.
+employment:
+  list_selector: main
+  company:
+    selector: .mtd-select-filter-input input
+    widget: select_dropdown
+    notes: Searchable .mtd-select dropdown; typing a custom company renders a selectable [role="tab"] option.
+  title:
+    selector: input[placeholder="请输入职位名称"]
+    widget: text_input
+    max_chars: 20
+    notes: Hard maxlength=20; trim longer titles (e.g. drop 实习生 suffix if needed).
+  start_month:
+    selector: input[placeholder="在开始时间"]
+    widget: month_picker
+    notes: Format YYYY/MM via mtd month picker popup (ignores raw .fill(); click input, switch year via YYYY年 header, click M月).
+  end_month:
+    selector: input[placeholder="结束时间"]
+    widget: month_picker
+    notes: Format YYYY/MM via mtd month picker popup.
+  description:
+    selector: textarea[placeholder="请输入工作描述"]
+    widget: textarea
+    max_chars: 2000
+    notes: Hard maxlength=2000.
+  variant_map:
+    infix_ai: meituan
+    xiaohongshu: full
+    tencent: full
+readback_checks:
+- name: last_updated
+  selector: body
+  expected_from: run_started_at
+  route: view
+  value_source: inner_text
+  match_mode: timestamp_after
+- name: employment_description
+  selector: textarea[placeholder="请输入工作描述"] >> nth=0
+  expected_from: employment[0].description
+  route: edit
+  value_source: input_value
+  match_mode: exact
+- name: attachment_filename
+  selector: main
+  expected_from: attachment.filename
+  route: edit
+  value_source: inner_text
+  match_mode: contains
+safety_rules:
+- Always click 否，仅做附件上传 if PDF parse modal appears; never parse-and-overwrite curated fields.
+- Check input.mtd-checkbox-input[type="checkbox"] (privacy policy consent) before clicking 保存.
+- Enforce maxlength=20 on 职位名称* and maxlength=2000 on 工作描述.
+- Never register duplicate accounts (single national ID rule).
+- Do not submit applications automatically; respect single active application / first-choice priority rule.
+portal_rules:
+  single_active_application_lock: true
+  profile_shared_scope: campus_account_wide
+  attachment_overwrites_history: unverified
+  notes:
+  - Up to 3 active applications allowed, only 1 in progress at a time, 1st choice prioritized.
+  - No self_evaluation section exists on Meituan campus resume; 部门名称 maxlength=100.
+  - View mode renders structured resume text without filename; verify PDF filename on edit reload.
+observed_notes:
+- '2026-12-08: Live update + bidirectional /view and /edit reload readback verified (3 internships, HKU research focus, and PDF replacement).'
