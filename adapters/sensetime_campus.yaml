@@ -1,0 +1,93 @@
+portal_id: sensetime_campus
+company: 商汤科技校园招聘
+ats_family: feishu_atsx
+site: hr-jobs.sensetime.com/edu
+entry_url: https://hr-jobs.sensetime.com/edu/
+profile_view_url: https://hr-jobs.sensetime.com/edu/resume/view
+profile_edit_url: https://hr-jobs.sensetime.com/edu/resume/edit
+scope: resume_maintenance_only
+application_actions_enabled: false
+verified_on: '2026-12-08'
+adapter_status: readback_verified
+upload_before_fill: true
+attachment:
+  selector: '[data-test="uploadResume"] input[type="file"]'
+  widget: file_upload
+  notes: Section-level required (.createFormSection-require); upload first and guard against any dynamic parse-overwrite prompt.
+basic_info:
+  name:
+    selector: '[data-cy="nameInput"]'
+    widget: react_controlled
+    required: true
+  email:
+    selector: '[data-cy="emailInput"]'
+    widget: react_controlled
+    required: true
+self_evaluation:
+  selector: '[data-cy="7589160020404013338[0].7589160020404341018Input"]'
+  widget: react_controlled
+  notes: Optional self-evaluation textarea in customFieldModule; maxlength=null.
+save_button:
+  selector: button[data-test="saveResumeBtn"]
+  widget: text_input
+  notes: Labeled 完成 on create/edit.
+employment:
+  list_selector: .resumeEditForm-internship
+  item_selector: '[class*="apply-form-array-card__"]'
+  company:
+    selector: input[id*="company"]
+    widget: react_controlled
+  title:
+    selector: input[id*="title"]
+    widget: react_controlled
+  start_month:
+    selector: '[data-cy*="periodInputBegin"]'
+    widget: month_picker
+    notes: YYYY-MM inputs under internship section; verify data-cy indices after clicking 添加.
+  end_month:
+    selector: '[data-cy*="periodInputEnd"]'
+    widget: month_picker
+  description:
+    selector: textarea[id*="desc"]
+    widget: react_controlled
+  variant_map:
+    infix_ai: full
+    xiaohongshu: full
+    tencent: full
+hazards:
+- selector: '[data-test="parseResume"]'
+  action: never_click
+  reason: Guard against dynamic Feishu ATSX parse-overwrite controls after PDF upload.
+readback_checks:
+- name: self_evaluation
+  selector: '[data-cy="7589160020404013338[0].7589160020404341018Input"]'
+  expected_from: self_evaluation.text
+  route: edit
+  value_source: input_value
+  match_mode: exact
+- name: attachment_filename
+  selector: body
+  expected_from: attachment.filename
+  route: view
+  value_source: inner_text
+  match_mode: contains
+- name: last_updated
+  selector: body
+  expected_from: run_started_at
+  route: view
+  value_source: inner_text
+  match_mode: timestamp_after
+safety_rules:
+- Upload PDF first and never click any auto-parse overwrite prompt if rendered dynamically.
+- Check 没有工作经历 (.resumeEditForm-career input[type="checkbox"]) unless full-time work exists; put internships in .resumeEditForm-internship.
+- Reload /edu/resume/view and /edu/resume/edit after saving to verify persisted fields and PDF attachment.
+- Do not click 投递 or submit applications during resume maintenance.
+portal_rules:
+  single_active_application_lock: null
+  profile_shared_scope: tenant_independent_feishu_atsx
+  attachment_overwrites_history: unverified
+  notes:
+  - Login phone prefix defaults to +852; switch to +86 for mainland numbers.
+  - Uses data-cy / id selectors (atsx-form) without data-form-field-id attributes.
+observed_notes:
+- '2026-12-08: Created and readback-verified /edu/resume/view and /edu/resume/edit; PDF upload silently auto-populates fields (including reverse-ordered education and duplicate award cards) without a parseResume modal, so upload_before_fill=true and cleanup are mandatory.'
