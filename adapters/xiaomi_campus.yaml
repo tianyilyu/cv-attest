@@ -1,0 +1,103 @@
+portal_id: xiaomi_campus
+company: 小米校园招聘
+ats_family: feishu_atsx
+site: xiaomi.jobs.f.mioffice.cn/internship
+entry_url: https://xiaomi.jobs.f.mioffice.cn/internship/
+profile_view_url: https://xiaomi.jobs.f.mioffice.cn/internship/resume/view
+profile_edit_url: https://xiaomi.jobs.f.mioffice.cn/internship/resume/edit
+scope: resume_maintenance_only
+application_actions_enabled: false
+verified_on: '2026-12-09'
+adapter_status: readback_verified
+upload_before_fill: true
+attachment:
+  selector: '[data-test="uploadResume"] input[type="file"]'
+  widget: file_upload
+  notes: First file input on edit page; upload v3.2.2 PDF first and guard against any dynamic parse-overwrite behavior.
+basic_info:
+  name:
+    selector: '[data-cy="nameInput"]'
+    widget: react_controlled
+    required: true
+  email:
+    selector: '[data-cy="emailInput"]'
+    widget: react_controlled
+    required: true
+self_evaluation:
+  selector: '[data-cy="7178743785101230189[0].7178743785101541485Input"]'
+  widget: react_controlled
+  notes: Optional self-evaluation textarea; maxlength=null.
+save_button:
+  selector: button[data-test="saveResumeBtn"]
+  widget: text_input
+  notes: Labeled 保存 on Xiaomi Feishu ATSX edit page.
+employment:
+  list_selector: .resumeEditForm-internship
+  item_selector: '[class*="apply-form-array-card__"]'
+  company:
+    selector: input[id*="company"]
+    widget: react_controlled
+    required: true
+  title:
+    selector: input[id*="title"]
+    widget: react_controlled
+    required: true
+  start_month:
+    selector: '[data-cy*="periodInputBegin"]'
+    widget: month_picker
+    required: true
+    notes: Uses [data-cy="year"] and [data-cy="month"] inside [data-cy="internship[i].periodInputBegin"].
+  end_month:
+    selector: '[data-cy*="periodInputEnd"]'
+    widget: month_picker
+    required: true
+  description:
+    selector: textarea[id*="desc"]
+    widget: react_controlled
+  variant_map:
+    infix_ai: full
+    xiaohongshu: full
+    tencent: full
+hazards:
+- selector: '[data-test="parseResume"]'
+  action: never_click
+  reason: Guard against dynamic Feishu ATSX parse-overwrite controls if rendered after PDF upload.
+readback_checks:
+- name: last_updated
+  selector: body
+  expected_from: run_started_at
+  route: view
+  value_source: inner_text
+  match_mode: timestamp_after
+- name: attachment_filename
+  selector: body
+  expected_from: attachment.filename
+  route: view
+  value_source: inner_text
+  match_mode: contains
+- name: self_evaluation
+  selector: '[data-cy="7178743785101230189[0].7178743785101541485Input"]'
+  expected_from: self_evaluation.text
+  route: edit
+  value_source: input_value
+  match_mode: exact
+- name: employment_description
+  selector: '[data-cy="internship[0].descInput"]'
+  expected_from: employment[0].description
+  route: edit
+  value_source: input_value
+  match_mode: exact
+safety_rules:
+- Upload PDF first and verify no auto-parse corrupted curated fields.
+- Ensure required basic info (国籍, 个人证件) and education 学历类型 are populated with verified facts only; never invent unknown IDs.
+- Reload /internship/resume/view and /internship/resume/edit after saving to verify persisted fields and PDF upload timestamp.
+- Do not click 投递 or submit applications during resume maintenance.
+portal_rules:
+  single_active_application_lock: true
+  profile_shared_scope: tenant_independent_feishu_atsx
+  attachment_overwrites_history: unverified
+  notes:
+  - No 工作经历 section or 没有工作经历 checkbox exists on /internship/resume/edit; internships live in .resumeEditForm-internship.
+  - Phone country prefix defaults to +86; no 最高学历 or standalone 毕业时间 in 基本信息.
+observed_notes:
+- '2026-12-09: Updated and bidirectional readback-verified /internship/resume/view and /internship/resume/edit (3 internships, 2 education entries with 学历类型, self_evaluation, preferred city, and v3.2.2 PDF upload).'
