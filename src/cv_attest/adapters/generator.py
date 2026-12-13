@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
+from cv_attest.form_probe import probe_fingerprint
 from cv_attest.models import ApplySpec, BasicInfoAdapterSpec, HazardRule, PortalAdapter, SelectorSpec
 
 
@@ -15,10 +16,16 @@ def generate_adapter_from_schema(
     mode: Literal["sync", "apply"] = "sync",
 ) -> PortalAdapter:
     url = schema_dict["url"]
+    if mode not in {"sync", "apply"} or schema_dict.get("mode", mode) != mode:
+        raise ValueError("Probe mode differs from adapter mode. Check --mode before generating.")
+    if not schema_dict.get("fields"):
+        raise ValueError("Empty form probe. Inspect the loaded edit or application form again.")
     adapter = PortalAdapter(
         portal_id=portal_id, company=portal_id, site=urlsplit(url).netloc, entry_url=url,
         scope="maintenance_and_apply" if mode == "apply" else "resume_maintenance_only",
         adapter_status="unverified",
+        form_fingerprint=probe_fingerprint(schema_dict),
+        fingerprint_policy="warn" if mode == "apply" else "block",
     )
     basic: dict[str, SelectorSpec] = {}
     answers: dict[str, SelectorSpec] = {}

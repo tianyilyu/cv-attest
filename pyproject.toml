@@ -1,13 +1,15 @@
 [build-system]
-requires = ["setuptools>=68.0", "wheel"]
+requires = ["setuptools>=77.0.3", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "cv-attest"
-version = "0.1.0"
-description = "Source-pinned, guardrail-checked, and readback-verified ATS resume profile synchronization and job tracking toolkit."
+version = "0.2.0"
+description = "Check resume sources, detect ATS form changes and verify saved profiles with Playwright."
+keywords = ["ats", "resume", "job-application", "playwright", "form-filling"]
 readme = "README.md"
-license = {text = "MIT"}
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.10"
 dependencies = [
   "pydantic>=2.6",
@@ -31,6 +33,7 @@ cv-attest = "cv_attest.cli:main"
 Homepage = "https://github.com/tianyilyu/cv-attest"
 Repository = "https://github.com/tianyilyu/cv-attest"
 Issues = "https://github.com/tianyilyu/cv-attest/issues"
+Documentation = "https://github.com/tianyilyu/cv-attest/blob/main/docs/ADAPTERS.md"
 
 [tool.setuptools.packages.find]
 where = ["src"]

@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from cv_attest.inspection.dom import DOM_SCRIPT
+from cv_attest.runner.review import REVIEW_SCRIPT
 from cv_attest.runner.widgets import NATIVE_SETTER
 from cv_attest.scaffold import DASHBOARD_TEMPLATE
 
@@ -49,6 +50,6 @@ def test_browser_script_syntax_and_dashboard_xss_escaping():
         }
     """
     subprocess.run(['node', '-e', script], check=True, text=True, input=json.dumps({
-        'functions': [DOM_SCRIPT, NATIVE_SETTER], 'scripts': fixture_scripts, 'data': data,
+        'functions': [DOM_SCRIPT, NATIVE_SETTER, REVIEW_SCRIPT], 'scripts': fixture_scripts, 'data': data,
         'dashboard': re.findall(r'<script>(.*?)</script>', DASHBOARD_TEMPLATE, re.S)[0],
     }))

@@ -181,6 +181,8 @@ LLM Pretraining Engineer focusing on 2.58T tokens corpus cleaning and sandbox co
                 "earliest_start_after": "2027-01-01",
                 "days_per_week": 5,
                 "automation_enabled": False,
+                # Only the synthetic submission tests exercise the opt-in path.
+                "application_submission_enabled": True,
             },
             indent=2,
         ),

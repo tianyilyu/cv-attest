@@ -1,87 +1,124 @@
 # cv-attest
 
-[English](README.md) | [简体中文](README_ZH.md)
+[English](README.md) · [简体中文](README_ZH.md) · [Adapter guide](docs/ADAPTERS.md) · [Contributing](CONTRIBUTING.md)
 
-Source-pinned ATS profile synchronization and application preparation with deterministic filling, explicit save/submit gates, and persisted readback evidence. Python 3.10+; MIT licensed.
+[![CI](https://github.com/tianyilyu/cv-attest/actions/workflows/ci.yml/badge.svg)](https://github.com/tianyilyu/cv-attest/actions/workflows/ci.yml)
+![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB)
+[![License MIT](https://img.shields.io/badge/license-MIT-287745)](LICENSE)
 
-The repository contains synthetic fixtures and public portal mechanics. Keep personal facts, resumes, referral links, credentials, and browser artifacts in a separate private workspace.
+**Keep your resume consistent across employer career sites.** cv-attest checks the source files you reviewed, prepares a field-by-field plan, fills supported forms and reloads saved profiles to verify what persisted. It runs locally with Python and Playwright. No model or API key is required.
 
-## Install and initialize
+You can check your workspace and review a plan offline. Browser actions use a separate private workspace for your resume, answers, screenshots and history. All 11 bundled adapters ship with application actions disabled.
 
-~~~bash
-python -m venv .venv
-.venv/bin/python -m pip install -e ".[dev]"
-.venv/bin/playwright install chromium
-.venv/bin/cv-attest init ../career_workspace
-~~~
+```mermaid
+flowchart LR
+    A[Private resume and facts] --> B[Offline checks]
+    B --> C[Field plan]
+    C --> D[Check form and fill]
+    D --> E[Confirm save]
+    E --> F[Reload and compare]
+    D --> G[Review application]
+    G --> H[Confirm submission]
+    H --> I[Check receipt and log attempt]
+```
 
-The scaffold contains template facts, preferences, tracking ledgers, and a dashboard template. Configure PDF/optional TeX paths and SHA-256 digests in profile/resume_source.json, then review profile/facts.yaml. Source paths and checksums remain placeholders until configured. Education, employment, projects, summary variants, and skills come from these pinned facts.
+## Start offline
 
-~~~bash
-cv-attest --workspace ../career_workspace lint
-cv-attest --workspace ../career_workspace packet
-cv-attest --workspace ../career_workspace validate
-cv-attest --workspace ../career_workspace plan bytedance_campus
-cv-attest --workspace ../career_workspace sync bytedance_campus
-cv-attest --workspace ../career_workspace dashboard
-~~~
+From the repository root in a POSIX shell, use Python 3.10 or later. Pick a new workspace directory outside the checkout.
 
-Lint checks fingerprints, dates, numeric grounding, forbidden phrases, and selected text budgets. Adapter length violations are warnings during general lint and planning; plans contain both warnings and blocking errors. Strict target-specific validation blocks sync before browser launch. Select a grounded shorter variant in a workspace adapter to resolve overflow. The validate command checks preferences and opportunity/application/portal records offline. Dashboard generation validates those records and escapes embedded JSON and displayed strings.
+```bash
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -e .
+WS=../career_workspace
+cv-attest init "$WS"
+cv-attest --workspace "$WS" validate
+cv-attest --workspace "$WS" doctor
+```
 
-## Inspect and draft adapters
+`validate` checks the example preferences and tracking records. **The first `doctor` should exit 1** because the template points to missing resume files. It reports source issues, adapter checks, record counts, unresolved receipts and the submission preference without printing personal facts or writing files. `playwright_installed` indicates package availability only.
 
-~~~bash
-cv-attest --workspace ../career_workspace inspect example_portal \
-  --url "https://jobs.example.invalid/profile/edit" --mode sync
-cv-attest --workspace ../career_workspace adapter generate example_portal \
-  --schema ../career_workspace/private/forms/example_portal.json
-cv-attest --workspace ../career_workspace adapter validate example_portal \
-  --schema ../career_workspace/private/forms/example_portal.json --strict
-~~~
+1. Set `pdf_path` and its SHA-256 in `profile/resume_source.json`. Paths can be relative to the workspace. Set `tex_path` and `tex_sha256` for a TeX source, or remove both keys. On macOS, `shasum -a 256 path/to/resume.pdf` prints a file digest.
+2. Replace the examples in `profile/facts.yaml` with reviewed facts and text variants. Check dates, contact information, preferences and `profile/apply_answers.yaml`.
+3. Run the checks again. If a file changed, compare it with your facts before updating any digest. The tool never refreshes a digest for you.
 
-Inspect opens a persistent profile under private/browser_profile/<portal_id> and pauses for login in interactive mode. It supports --headless, --cdp-url, --mode sync|apply, and --out. A single DOM evaluation extracts visible field structure, hidden file inputs, labels, selectors, match counts, options, buttons, sections, and a SHA-256 structural fingerprint. It excludes prefilled field values. Default JSON output is private/forms/<portal_id>.json with mode 0600.
+```bash
+cv-attest --workspace "$WS" doctor
+cv-attest --workspace "$WS" lint
+cv-attest --workspace "$WS" plan bytedance_campus
+```
 
-Adapter generation writes portal_adapters/<portal_id>.yaml by default and accepts --out and --mode. Drafts have adapter_status: unverified; apply drafts keep application actions disabled. Review unmapped fields, field limits, save/submit selectors, receipt selectors, hazards, and readback checks. Adapter validation rejects unsupported keys, requires checks for readback_verified, and reports missing or ambiguous selectors against an optional probe. --strict makes selector warnings errors.
+`lint` checks dates, numeric claims, forbidden phrases and text budgets. `plan` writes `private/<portal_id>_update_plan.json` with the selected variants, lengths, warnings and errors. Check its contents before opening a browser. An overlong description can appear as a lint warning and still block `sync`. Select a shorter, grounded variant in your private adapter.
 
-## Sync outcomes and widgets
+### Other offline commands
 
-Widgets support text, textarea, React native setters with input/change/blur events, month inputs/ranges, exact dates, native/custom dropdowns, checkboxes, and file uploads. Existing education, employment, and project records are updated by index. Exact dates require source facts that supply an exact day. A missing or failed required field blocks saving.
+| Command after `cv-attest --workspace "$WS"` | Result |
+| --- | --- |
+| `packet` | Writes the checked data to `private/portal_packet.json`. |
+| `leads path/to/search.json` | Previews a local [job_radar](https://github.com/lijiaqi-AI-Product-Manager/job_radar) export. Leaves your records untouched. |
+| `dashboard` | Validates tracking records and builds the private HTML dashboard. |
 
-Set upload_before_fill: true for portals that parse uploads into fields. The runner uploads first and waits up to 1500 ms for parse_dismiss_selector. Configure destructive controls as never_click hazards; aliases and nested targets are checked before mutations. Requested saves require save_button and/or section_save_buttons. Section saves run in YAML order, followed by the global save.
+`leads` expects a JSON object with a `results` array. Each row needs `company`, `title` and an HTTPS `url`. The preview retains snapshot dates and staleness, flags exact URL matches and collapses only identical rows. Every result stays `third_party_lead` / `unverified`. Confirm the official listing and job ID yourself. Multiple jobs can share a URL.
 
-Readback checks select route: view|edit and value_source: inner_text|input_value. The selected route is reloaded after saving. Modes are exact, contains, regex_nonempty, timestamp_after, and count_at_least. Timestamp checks parse date/time strings and compare against the run start truncated to the minute. Count checks compare selector matches with a packet section count. Paths include contact.*, education[i].*, employment[i].*, projects[i].*, self_evaluation.text, skills.text, attachment.filename, section .count, and run_started_at.
+## Bundled adapters
 
-Reports use verified, incomplete, or blocked. Verified requires an executed save, passing configured readback, zero errors, and no skipped required fields. Read-only adapters block sync before browser launch. CLI exit 0 requires verified save evidence or an explicit interactive save decline with zero errors and no skipped required fields. Headless sync without --auto-save stays incomplete and exits 1.
+The status comes from the [public YAML files](adapters/). `readback_verified` records a prior save and reload check. The current form can vary by account, hiring cycle and site revision. Check the controls before using a real account.
 
-## Apply gates and ledger
+| Scope | Recorded status | Adapter IDs |
+| --- | --- | --- |
+| Profile maintenance | `readback_verified` | `bytedance_campus`, `minimax_campus`, `tencent_campus`, `alibaba_campus` |
+| Profile maintenance | `readback_verified` | `baidu_campus`, `meituan_campus`, `sensetime_campus`, `xiaomi_campus` |
+| Read only | `selectors_verified` | `deepseek`, `xiaohongshu` |
+| MokaHR starting template | `unverified` | `mokahr_template` |
 
-Create a reviewed workspace adapter for each application portal:
+## Review a form before filling
 
-~~~bash
-cv-attest --workspace ../career_workspace inspect example_apply \
-  --url "https://jobs.example.invalid/#/job/synthetic-job" --mode apply
-cv-attest --workspace ../career_workspace adapter generate example_apply --mode apply \
-  --schema ../career_workspace/private/forms/example_apply.json
-# Review selectors, configure receipt_selector, and explicitly enable the apply gates.
-cv-attest --workspace ../career_workspace apply example_apply \
-  --job-url "https://jobs.example.invalid/#/job/synthetic-job" --job-id synthetic-job --program routine
-~~~
+Install the browser extra for interactive use. By default the CLI opens local Chrome and waits for you to sign in. Headless tests use Playwright Chromium.
 
-Apply requires scope: maintenance_and_apply, application_actions_enabled: true, and an apply spec. Final submission also requires application_submission_enabled: true in profile/preferences.json. Initialized workspaces set this preference to false; minimal existing workspaces that omit it retain a true default. --confirm-submit explicitly requests submission; interactive runs can confirm at the prompt. Required fields, submit controls, and submission preferences are checked before clicking.
+```bash
+python -m pip install -e '.[browser]'
+python -m playwright install chromium
+```
 
-Apply answers support flat dictionaries, shared common answers, and routine/summer dictionaries selected by --program. A submitted result requires a fresh, visible, nonempty receipt differing from its pre-submit text. A click without that evidence records submission_unknown and exits 1. Submitted/unresolved jobs and interview/offer stages block repeat submission unless --allow-repeat-submission is explicitly set.
+The example URL is deliberately fictional. Substitute a profile **edit** URL that you trust and are authorized to use. Open the fully loaded form before confirming the inspection.
 
-Data/applications.json retains an append-only attempts list per (company, official_job_id). Subsequent drafts preserve submitted, unresolved, interview, and offer statuses and receipt/history metadata. Reports, screenshots, and profiles stay under private/.
+```bash
+cv-attest --workspace "$WS" inspect example_profile \
+  --url 'https://jobs.example.invalid/profile/edit' --mode sync
+cv-attest --workspace "$WS" adapter generate example_profile \
+  --schema "$WS/private/forms/example_profile.json"
+cv-attest --workspace "$WS" adapter validate example_profile \
+  --schema "$WS/private/forms/example_profile.json" --strict
+```
 
-## Adapters and verification
+Generation creates an `unverified` draft in `portal_adapters/`. Review the field mappings, save controls, hazards and readback checks using the [adapter guide](docs/ADAPTERS.md). Use a new `--out` path to compare a revised draft with an existing override.
 
-Built-ins cover ByteDance, MiniMax, Tencent, Alibaba, Baidu, DeepSeek, Xiaohongshu, and a MokaHR template. Review selectors and status metadata against the current authenticated form. The deepseek and xiaohongshu adapters are read-only and block sync mutations and apply. Keep adapters/*.yaml byte-identical to src/cv_attest/builtin_adapters/*.yaml. See [docs/ADAPTERS.md](docs/ADAPTERS.md).
+- A generated sync adapter pins the form structure and blocks unexpected changes. Older adapters with the default `auto` policy learn a private baseline only after a verified save. On drift, inspect again and compare both forms before accepting the new fingerprint.
+- A generated application adapter warns about structural differences because job questions vary. A selector meant for one control must never match several. Repeated records use explicit indexes.
 
-~~~bash
-.venv/bin/python -m pytest -q -m "not local_http"
-.venv/bin/python -m pytest -q -m local_http
-.venv/bin/python -m compileall -q src tests
-.venv/bin/cv-attest --help
-~~~
+> [!WARNING]
+> `sync` and `apply` recheck the PDF before upload. Both can send data during filling through file uploads or site autosave. Declining a final prompt cannot undo data already sent. Keep plans, probes, screenshots, browser profiles and command output private. See [Privacy and reporting](SECURITY.md).
 
-The first suite runs offline unit and scaffold tests. The second uses local HTTP mock portals and Playwright Chromium; it requires localhost bind/connect and browser process permissions. Fixtures contain synthetic data only. Tests retain HTTP failures when the environment denies those operations.
+### Save a profile
+
+Run `cv-attest --workspace "$WS" sync example_profile` after reviewing the adapter. Required field failures block saving. The default interactive flow asks before clicking save. `verified` requires an executed save and successful configured readback checks. `incomplete` and `blocked` provide no such evidence. A clean interactive decline can exit 0 without saving. Headless sync without `--auto-save` exits 1.
+
+### Prepare an application
+
+Inspect the official job URL with `--mode apply` and generate a **separate** workspace adapter. Keep any `#/job/<id>` fragment. Review the questions, attachment, submit and receipt controls. Filling requires `scope: maintenance_and_apply`, `application_actions_enabled: true` and an `apply` section.
+
+```bash
+cv-attest --workspace "$WS" apply example_apply \
+  --job-url 'https://jobs.example.invalid/#/job/synthetic-job' \
+  --job-id synthetic-job --program routine
+```
+
+**Upgrade note.** Submission now requires the JSON boolean `"application_submission_enabled": true` in `profile/preferences.json`. Missing values, strings and numbers keep submission disabled. New workspaces default to `false`.
+
+Review the screenshot, job ID, resume digest, filled fields and warnings. The runner compares the page and form state, loaded adapter, program and PDF again before clicking. If they change, prepare another draft. `--confirm-submit` explicitly requests submission without the interactive question.
+
+A fresh, visible, nonempty receipt is required for `submitted`. If you see `submission_unknown`, check the employer's application history before retrying. The ledger in `data/applications.json` preserves attempts by company and official job ID. Submitted, unresolved, interview and offer records block repeat submissions by default.
+
+## Development
+
+See [Contributing](CONTRIBUTING.md) for offline and local Chromium tests, [the adapter reference](docs/ADAPTERS.md) for widgets and readback rules, and [the changelog](CHANGELOG.md) for compatibility notes. CI exercises synthetic portals only.

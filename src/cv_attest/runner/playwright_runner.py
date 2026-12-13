@@ -12,7 +12,9 @@ from typing import Any, Callable, Literal
 
 from cv_attest.adapters.loader import build_update_plan
 from cv_attest.models import PortalAdapter, PortalPacket, SelectorSpec
-from cv_attest.runner.browser import browser_page, guard_target
+from cv_attest.runner.browser import AmbiguousTarget, browser_page, guard_target, single_target
+from cv_attest.runner.form_guard import FormDriftError, FormReport, check_form_fingerprint, remember_verified_form
+from cv_attest.runner.review import ResumeChangedError, verify_packet_pdf
 from cv_attest.runner.widgets import fill_locator
 
 
@@ -29,7 +31,7 @@ class ReadbackOutcome:
 
 
 @dataclass
-class SyncReport:
+class SyncReport(FormReport):
     portal_id: str
     started_at: str
     finished_at: str
@@ -124,11 +126,12 @@ def _read_value(page: Any, check: Any) -> str | None:
         return str(loc.count())
     if not loc.count():
         return None
-    return loc.first.input_value() if check.value_source == "input_value" else loc.first.inner_text()
+    single_target(loc, f"readback {check.name}")
+    return loc.input_value() if check.value_source == "input_value" else loc.inner_text()
 
 
 def _scoped_locator(container: Any, item: Any, selector: str, use_item: bool, index: int) -> Any:
-    return item.locator(selector).first if use_item else container.locator(selector).nth(index)
+    return single_target(item.locator(selector), 'record field') if use_item else container.locator(selector).nth(index)
 
 
 def run_portal_sync(
@@ -195,10 +198,12 @@ def run_portal_sync(
                 return success
 
             def upload() -> None:
-                if adapter.attachment and fill("attachment", page.locator(adapter.attachment.selector).first,
-                                               packet.source_pdf, adapter.attachment):
+                if not adapter.attachment:
+                    return
+                verify_packet_pdf(packet)
+                if fill("attachment", page.locator(adapter.attachment.selector), packet.source_pdf, adapter.attachment):
                     if adapter.parse_dismiss_selector:
-                        dismiss = page.locator(adapter.parse_dismiss_selector).first
+                        dismiss = single_target(page.locator(adapter.parse_dismiss_selector), 'parse dismissal')
                         try:
                             dismiss.wait_for(state="visible", timeout=1500)
                         except TimeoutError:
@@ -218,13 +223,25 @@ def run_portal_sync(
             if page.url != edit_url:
                 page.goto(edit_url, wait_until="domcontentloaded")
 
+            check_form_fingerprint(page, workspace, adapter, mode='sync', report=report)
+            buttons = list(adapter.section_save_buttons.values())
+            if adapter.save_button:
+                buttons.append(adapter.save_button)
+            # Detect ambiguous controls before uploading, even if upload comes first.
+            for spec in [adapter.attachment, adapter.self_evaluation, adapter.skills, *buttons]:
+                if spec:
+                    single_target(page.locator(spec.selector), 'profile control')
+            if adapter.basic_info:
+                for key, spec in adapter.basic_info:
+                    if spec:
+                        single_target(page.locator(spec.selector), key)
             if adapter.upload_before_fill:
                 upload()
             if adapter.basic_info:
                 for key in ("name", "email", "mobile"):
                     spec = getattr(adapter.basic_info, key)
                     if spec:
-                        fill(f"basic_info.{key}", page.locator(spec.selector).first,
+                        fill(f"basic_info.{key}", page.locator(spec.selector),
                              plan["fields"]["contact"][key], spec)
 
             for section in ("education", "employment", "projects"):
@@ -283,7 +300,7 @@ def run_portal_sync(
             for key in ("self_evaluation", "skills"):
                 spec = getattr(adapter, key)
                 if spec:
-                    fill(key, page.locator(spec.selector).first, plan["fields"][key]["text"], spec)
+                    fill(key, page.locator(spec.selector), plan["fields"][key]["text"], spec)
             if not adapter.upload_before_fill:
                 upload()
 
@@ -295,24 +312,22 @@ def run_portal_sync(
                 report.save_requested = auto_save
                 if not auto_save and save_prompt_fn is not None:
                     report.save_requested = bool(save_prompt_fn(
-                        f"[{adapter.portal_id}] Review filled fields. Click save? [y/N]: "
+                        f"[{adapter.portal_id}] Review {pre_shot}\n"
+                        f"{' '.join(report.warnings)}\nClick save? [y/N] "
                     ))
                     report.save_declined = not report.save_requested
                 if report.save_requested:
-                    buttons = list(adapter.section_save_buttons.values())
-                    if adapter.save_button:
-                        buttons.append(adapter.save_button)
                     if not buttons:
                         report.errors.append("No save_button or section_save_buttons configured")
                     else:
                         # Validate every save target before any section can be saved.
                         for spec in buttons:
-                            loc = page.locator(spec.selector).first
+                            loc = single_target(page.locator(spec.selector), 'save button')
                             if not loc.count() or not loc.is_visible() or not loc.is_enabled():
                                 raise ValueError(f"Save button unavailable: {spec.selector}")
                             guard(loc)
                         for spec in buttons:
-                            loc = page.locator(spec.selector).first
+                            loc = single_target(page.locator(spec.selector), 'save button')
                             guard(loc)
                             loc.click()
                             report.save_executed = True
@@ -346,9 +361,14 @@ def run_portal_sync(
                 report.readback_passed = bool(report.readback_outcomes) and all(
                     item.passed for item in report.readback_outcomes
                 )
+    except (FormDriftError, AmbiguousTarget, ResumeChangedError) as exc:
+        report.errors.append(str(exc))
+        if not report.save_executed:
+            report.outcome = 'blocked'
     except Exception as exc:
         # Browser/DOM failures belong in the persisted execution report.
         report.errors.append(str(exc))
     if not report.errors and report.save_executed and report.readback_passed and not report.required_fields_skipped:
         report.outcome = "verified"
+        remember_verified_form(workspace, adapter.portal_id, report)
     return finish()

@@ -6,6 +6,7 @@ import time
 from typing import Any, Callable
 
 from cv_attest.models import SelectorSpec
+from cv_attest.runner.browser import single_target
 
 NATIVE_SETTER = """(el, value) => {
     const proto = el.tagName === 'TEXTAREA'
@@ -52,6 +53,7 @@ def fill_locator(
     """Fill one widget; return False for missing, disabled, or unsupported values."""
     from playwright.sync_api import Error
 
+    single_target(locator, 'field')
     if not locator.count() or locator.is_disabled():
         return False
     if guard:
@@ -59,8 +61,9 @@ def fill_locator(
     if spec.max_chars is not None and len(value) > spec.max_chars:
         return False
     if spec.widget in {"text_input", "textarea"}:
-        locator.fill(value if spec.clear_before_fill else locator.input_value() + value)
-        return True
+        target = value if spec.clear_before_fill else locator.input_value() + value
+        locator.fill(target)
+        return locator.input_value() == target
     if spec.widget == "react_controlled":
         if not spec.clear_before_fill:
             value = locator.input_value() + value
@@ -97,7 +100,7 @@ def fill_locator(
             if end_locator is not None:
                 end = end_locator
             elif spec.end_selector:
-                end = locator.page.locator(spec.end_selector).first
+                end = single_target(locator.page.locator(spec.end_selector), 'end month')
             else:
                 end = inputs.nth(1)
             if not end.count():

@@ -14,6 +14,8 @@ from cv_attest.adapters.loader import load_adapter_data
 from cv_attest.adapters.validator import validate_adapter_against_schema
 from cv_attest.dashboard import build_dashboard
 from cv_attest.discovery import validate_workspace_data
+from cv_attest.discovery.leads import preview_leads
+from cv_attest.doctor import check_workspace, source_issues
 from cv_attest.facts import build_portal_packet
 from cv_attest.guardrails import run_guardrails
 from cv_attest.inspection import inspect_portal
@@ -44,6 +46,9 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("lint", help="Run source fingerprint, numeric grounding, and boundary guardrails.")
     sub.add_parser("packet", help="Verify authoritative fingerprints and generate private/portal_packet.json.")
     sub.add_parser("validate", help="Validate workspace preferences and tracking records offline.")
+    sub.add_parser("doctor", help="Check workspace readiness offline without writing files or printing personal facts.")
+    leads = sub.add_parser("leads", help="Preview a local job_radar search export without changing the ledger.")
+    leads.add_argument("source", type=Path, help="Path to a JSON export with a results list.")
 
     inspect_p = sub.add_parser("inspect", help="Probe a compact form schema without field values.")
     inspect_p.add_argument("portal_id")
@@ -58,7 +63,7 @@ def main(argv: list[str] | None = None) -> int:
     generate_p = adapter_sub.add_parser("generate", help="Generate an unverified adapter from a form schema.")
     generate_p.add_argument("portal_id")
     generate_p.add_argument("--schema", required=True, type=Path)
-    generate_p.add_argument("--mode", choices=("sync", "apply"), default="sync")
+    generate_p.add_argument("--mode", choices=("sync", "apply"), help="Defaults to the probe's mode.")
     generate_p.add_argument("--out", type=Path)
     adapter_validate_p = adapter_sub.add_parser("validate", help="Validate an adapter and observed selectors.")
     adapter_validate_p.add_argument("portal_id")
@@ -76,7 +81,7 @@ def main(argv: list[str] | None = None) -> int:
 
     apply_p = sub.add_parser(
         "apply",
-        help="Fill a job application form and pause at a mandatory human pre-submit gate.",
+        help="Prepare an application draft and ask before submitting in interactive mode.",
     )
     apply_p.add_argument("portal_id", help="Adapter portal ID.")
     apply_p.add_argument("--job-url", required=True, help="Official job URL (preserving #/job/<id> fragments).")
@@ -85,7 +90,7 @@ def main(argv: list[str] | None = None) -> int:
     apply_p.add_argument(
         "--confirm-submit",
         action="store_true",
-        help="Confirm clicking Submit (never set implicitly; logs draft otherwise).",
+        help="Request submission without the interactive question. All other checks still apply.",
     )
     apply_p.add_argument("--cdp-url", default=None, help="Connect to an existing browser over CDP URL.")
     apply_p.add_argument("--program", choices=("routine", "summer"), default="routine")
@@ -95,6 +100,20 @@ def main(argv: list[str] | None = None) -> int:
 
     args = parser.parse_args(argv)
     workspace = _resolve_workspace(args.workspace)
+
+    if args.command == 'doctor':
+        summary = check_workspace(workspace)
+        print(json.dumps(summary, ensure_ascii=False, indent=2))
+        return 0 if summary['passed'] else 1
+
+    if args.command == 'leads':
+        try:
+            summary = preview_leads(workspace, args.source)
+        except (ValueError, OSError, KeyError, TypeError) as exc:
+            print(json.dumps({'error': str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(summary, ensure_ascii=False, indent=2))
+        return 0
 
     if args.command == "init":
         summary = init_workspace(Path(args.target_dir), force=args.force)
@@ -111,14 +130,40 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "adapter":
-        schema = json.loads(args.schema.read_text(encoding="utf-8")) if args.schema else None
+        schema = None
+        if args.schema:
+            try:
+                schema = json.loads(args.schema.read_text(encoding="utf-8"))
+                if not isinstance(schema, dict) or not isinstance(schema.get("fields"), list):
+                    raise ValueError("Missing fields list")
+                for group in ("fields", "buttons", "sections"):
+                    items = schema.get(group, [])
+                    if not isinstance(items, list) or not all(
+                        isinstance(item, dict) and isinstance(item.get("candidate_selector"), str) for item in items
+                    ):
+                        raise ValueError("Missing form selector")
+            except (OSError, ValueError):
+                print(json.dumps({"error": "Cannot read a valid form probe. Run inspect again and check --schema."}))
+                return 1
         if args.adapter_command == "generate":
-            adapter = generate_adapter_from_schema(args.portal_id, schema, mode=args.mode)
+            try:
+                adapter = generate_adapter_from_schema(args.portal_id, schema, mode=args.mode or schema.get('mode', 'sync'))
+            except (KeyError, ValueError) as exc:
+                print(json.dumps({'error': str(exc)}))
+                return 1
             target = args.out or workspace / "portal_adapters" / f"{args.portal_id}.yaml"
+            if not args.out and any(target.with_suffix(suffix).exists() for suffix in ('.json', '.yaml', '.yml')):
+                print(json.dumps({'error': 'Existing workspace adapter. Use --out with a new path to review a draft.'}))
+                return 1
             target.parent.mkdir(parents=True, exist_ok=True)
             data = adapter.model_dump(exclude_none=True, exclude_defaults=True)
             data["adapter_status"] = "unverified"
-            target.write_text(yaml.safe_dump(data, allow_unicode=True, sort_keys=False), encoding="utf-8")
+            try:
+                with target.open('x', encoding='utf-8') as stream:
+                    yaml.safe_dump(data, stream, allow_unicode=True, sort_keys=False)
+            except FileExistsError:
+                print(json.dumps({'error': 'Draft path already exists. Choose a new --out path.'}))
+                return 1
             print(json.dumps({"output": str(target), "adapter_status": "unverified"}, indent=2))
             return 0
         report = validate_adapter_against_schema(
@@ -133,18 +178,29 @@ def main(argv: list[str] | None = None) -> int:
                           "applications": len(validated["applications"]), "network_requests": 0}, indent=2))
         return 0
 
-    if args.command == "lint":
-        adapters = list_adapters(workspace)
-        report = run_guardrails(workspace, adapters=adapters)
-        print(json.dumps(report.model_dump(), ensure_ascii=False, indent=2))
-        return 0 if report.passed else 1
+    if args.command in {"lint", "packet", "plan", "sync", "apply"}:
+        try:
+            if args.command in {"plan", "sync", "apply"}:
+                adapter = load_adapter(args.portal_id, workspace)
+            strict = args.command == "sync"
+            adapters = [adapter] if strict else list_adapters(workspace)
+            report = run_guardrails(workspace, adapters=adapters, strict_adapter_limits=strict)
+            if args.command == "lint" or not report.passed:
+                print(json.dumps(report.model_dump(), ensure_ascii=False, indent=2))
+                return 0 if report.passed else 1
+            packet = build_portal_packet(workspace, write_output=args.command != "plan")
+        except (OSError, ValueError, yaml.YAMLError) as exc:
+            # Exception messages from parsers and contact checks may contain personal data.
+            try:
+                issues = source_issues(workspace)
+            except (OSError, ValueError):
+                issues = ["unreadable_resume_source"]
+            action = ("Run doctor and compare the resume files with reviewed facts before changing digests."
+                      if issues else "Run doctor and check the adapter ID and facts before retrying.")
+            print(json.dumps({"passed": False, "error": type(exc).__name__, "issues": issues, "action": action}))
+            return 1
 
     if args.command == "packet":
-        report = run_guardrails(workspace, adapters=list_adapters(workspace))
-        if not report.passed:
-            print(json.dumps(report.model_dump(), ensure_ascii=False, indent=2))
-            return 1
-        packet = build_portal_packet(workspace, write_output=True)
         print(
             json.dumps(
                 {
@@ -164,23 +220,11 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "plan":
-        report = run_guardrails(workspace, adapters=list_adapters(workspace))
-        if not report.passed:
-            print(json.dumps(report.model_dump(), ensure_ascii=False, indent=2))
-            return 1
-        packet = build_portal_packet(workspace, write_output=False)
-        adapter = load_adapter(args.portal_id, workspace)
         plan = build_update_plan(workspace, packet, adapter, write_output=True)
         print(json.dumps(plan, ensure_ascii=False, indent=2))
         return 0
 
     if args.command == "sync":
-        adapter = load_adapter(args.portal_id, workspace)
-        report = run_guardrails(workspace, adapters=[adapter], strict_adapter_limits=True)
-        if not report.passed:
-            print(json.dumps(report.model_dump(), ensure_ascii=False, indent=2))
-            return 1
-        packet = build_portal_packet(workspace, write_output=True)
         result = run_portal_sync(
             workspace,
             packet,
@@ -198,12 +242,6 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if success else 1
 
     if args.command == "apply":
-        report = run_guardrails(workspace, adapters=list_adapters(workspace))
-        if not report.passed:
-            print(json.dumps(report.model_dump(), ensure_ascii=False, indent=2))
-            return 1
-        packet = build_portal_packet(workspace, write_output=True)
-        adapter = load_adapter(args.portal_id, workspace)
         result = run_pre_submit_apply(
             workspace,
             packet,

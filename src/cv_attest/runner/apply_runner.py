@@ -14,12 +14,14 @@ from typing import Any, Callable, Literal
 import yaml
 
 from cv_attest.models import PortalAdapter, PortalPacket
-from cv_attest.runner.browser import browser_page, guard_target
+from cv_attest.runner.browser import browser_page, guard_target, single_target
+from cv_attest.runner.form_guard import FormReport, check_form_fingerprint
+from cv_attest.runner.review import review_digest, verify_packet_pdf
 from cv_attest.runner.widgets import fill_locator
 
 
 @dataclass
-class ApplyReport:
+class ApplyReport(FormReport):
     portal_id: str
     company: str
     official_job_id: str
@@ -34,6 +36,9 @@ class ApplyReport:
     status_recorded: str = "draft"
     screenshots: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
+    source_sha256: str = ''
+    program: str = ''
+    review_digest: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -75,6 +80,8 @@ def _record_application_ledger(workspace: Path, report: ApplyReport) -> None:
         "outcome": report.outcome,
         "submit_executed": report.submit_executed,
         "receipt_reference": report.receipt_reference,
+        "source_sha256": report.source_sha256,
+        "program": report.program,
         "errors": list(report.errors),
     })
     # Preserve resolved recruiting stages and unresolved submissions across draft runs.
@@ -105,7 +112,8 @@ def run_pre_submit_apply(
     login_prompt_fn: Callable[[str], None] | None = None,
 ) -> ApplyReport:
     started_at = datetime.now().astimezone().isoformat(timespec="seconds")
-    report = ApplyReport(adapter.portal_id, adapter.company, official_job_id, job_url, started_at, started_at)
+    report = ApplyReport(adapter.portal_id, adapter.company, official_job_id, job_url, started_at, started_at,
+                         source_sha256=packet.source_sha256, program=program)
     private = workspace / "private"
     private.mkdir(parents=True, exist_ok=True, mode=0o700)
     safe_job_id = re.sub(r"[^\w.-]", "_", official_job_id)
@@ -134,8 +142,8 @@ def run_pre_submit_apply(
     def submission_allowed() -> bool:
         prefs_path = workspace / "profile" / "preferences.json"
         prefs = json.loads(prefs_path.read_text(encoding="utf-8")) if prefs_path.exists() else {}
-        if prefs.get("application_submission_enabled", True) is False:
-            block("application_submission_enabled is false; submission blocked.")
+        if prefs.get("application_submission_enabled") is not True:
+            block("application_submission_enabled must be explicitly true to submit.")
         if not allow_repeat_submission and any(
             _same_application(row, adapter.company, official_job_id)
             and row.get("status") in {"submitted", "submission_unknown", "interview", "offer"}
@@ -161,6 +169,7 @@ def run_pre_submit_apply(
             page.goto(job_url, wait_until="domcontentloaded")
             if login_prompt_fn is not None and not headless:
                 login_prompt_fn(f"[{adapter.portal_id}] Log in, then press Enter to fill form...")
+            check_form_fingerprint(page, workspace, adapter, mode='apply', report=report)
             values = {"name": packet.contact.name, "mobile": packet.contact.mobile,
                       "email": packet.contact.email, **answers}
             fields = dict(apply_spec.answers)
@@ -168,11 +177,17 @@ def run_pre_submit_apply(
                 fields["attachment"] = apply_spec.attachment
                 values["attachment"] = packet.source_pdf
             for key, spec in fields.items():
+                single_target(page.locator(spec.selector), key)
+            if apply_spec.submit_button:
+                single_target(page.locator(apply_spec.submit_button.selector), 'submit button')
+            for key, spec in fields.items():
+                if key == "attachment" and apply_spec.attachment:
+                    verify_packet_pdf(packet)
                 value = values.get(key)
                 success = False
                 try:
                     if value is not None and str(value):
-                        success = fill_locator(page.locator(spec.selector).first, str(value), spec, guard=guard)
+                        success = fill_locator(page.locator(spec.selector), str(value), spec, guard=guard)
                 except (Error, ValueError) as exc:
                     report.errors.append(f"{key}: {exc}")
                 if success:
@@ -180,26 +195,33 @@ def run_pre_submit_apply(
                 elif spec.required:
                     report.required_fields_skipped.append(key)
                     block(f"Required field failed or skipped: {key}")
+            if not report.errors and (confirm_submit or submit_prompt_fn is not None):
+                report.review_digest = review_digest(page, packet, adapter, official_job_id, program)
             pre_shot = screenshots / f"{adapter.portal_id}_{safe_job_id}_pre_submit.png"
             page.screenshot(path=str(pre_shot), full_page=True)
             report.screenshots.append(str(pre_shot))
 
             should_submit = confirm_submit
             if not should_submit and submit_prompt_fn is not None and not report.errors:
+                warning = ' '.join(report.warnings)
                 should_submit = bool(submit_prompt_fn(
-                    f"[{adapter.portal_id}] Form filled for {official_job_id}. Click Submit? [y/N]: "
+                    f"[{adapter.portal_id}] {adapter.company} / {official_job_id} / {program}\n"
+                    f"Resume SHA-256 {packet.source_sha256}\nFilled {', '.join(report.fields_filled)}\n"
+                    f"Review {pre_shot}\n{warning}\nSubmit this application? [y/N] "
                 ))
             if should_submit and submission_allowed():
                 if apply_spec.submit_button is None:
                     block("No submit_button configured; submission blocked.")
                 else:
-                    button = page.locator(apply_spec.submit_button.selector).first
+                    button = single_target(page.locator(apply_spec.submit_button.selector), 'submit button')
                     if not button.count() or not button.is_visible() or not button.is_enabled():
                         block("Submit button unavailable; submission blocked.")
                     else:
                         guard(button)
-                        receipt = page.locator(apply_spec.receipt_selector).first if apply_spec.receipt_selector else None
+                        receipt = single_target(page.locator(apply_spec.receipt_selector), 'receipt') if apply_spec.receipt_selector else None
                         pre_receipt_text = " ".join(receipt.inner_text().split()) if receipt is not None and receipt.count() else ""
+                        if review_digest(page, packet, adapter, official_job_id, program) != report.review_digest:
+                            raise ValueError('Page or answers changed after preview. Review a new draft before submitting.')
                         # A dispatched click can succeed even if navigation subsequently fails.
                         report.submit_executed = True
                         report.status_recorded = "submission_unknown"
@@ -209,7 +231,7 @@ def run_pre_submit_apply(
                         if receipt is not None:
                             deadline = time.monotonic() + 1.5
                             while time.monotonic() < deadline:
-                                if receipt.count() and receipt.is_visible():
+                                if receipt.count() == 1 and receipt.is_visible():
                                     text = " ".join(receipt.inner_text().split())
                                     if text and text != pre_receipt_text:
                                         report.receipt_reference = text

@@ -7,6 +7,7 @@ from typing import Any
 import yaml
 from pydantic import ValidationError
 
+from cv_attest.form_probe import probe_fingerprint
 from cv_attest.models import LintIssue, LintReport, PortalAdapter
 
 
@@ -32,7 +33,24 @@ def validate_adapter_against_schema(
     if parsed.adapter_status == "readback_verified" and not parsed.readback_checks:
         issues.append(LintIssue(severity="error", rule="missing_readback", location="readback_checks",
                                 message="readback_verified requires readback_checks."))
+    if parsed.fingerprint_policy == "block" and parsed.form_fingerprint is None:
+        issues.append(LintIssue(severity="error", rule="missing_form_fingerprint", location="form_fingerprint",
+                                message="fingerprint_policy: block requires a form_fingerprint."))
     if schema_dict is not None:
+        try:
+            observed_fingerprint = probe_fingerprint(schema_dict)
+        except ValueError as exc:
+            issues.append(LintIssue(severity="error", rule="invalid_probe", location="schema", message=str(exc)))
+            observed_fingerprint = None
+        if parsed.form_fingerprint and observed_fingerprint and parsed.form_fingerprint != observed_fingerprint:
+            blocking = parsed.fingerprint_policy == "block" or (
+                parsed.fingerprint_policy == "auto" and schema_dict.get("mode", "sync") == "sync"
+            )
+            severity = "error" if strict or blocking else "warning"
+            issues.append(LintIssue(
+                severity=severity, rule="form_fingerprint_mismatch", location="form_fingerprint",
+                message="The saved adapter fingerprint does not match the supplied form probe.",
+            ))
         observed: dict[str, int] = {}
         for group in ("fields", "buttons", "sections"):
             for item in schema_dict.get(group, []):

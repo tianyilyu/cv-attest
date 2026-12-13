@@ -257,6 +257,8 @@ class PortalAdapter(BaseModel):
     application_actions_enabled: bool = False
     verified_on: str | None = None
     adapter_status: Literal["unverified", "selectors_verified", "readback_verified"] = "unverified"
+    form_fingerprint: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    fingerprint_policy: Literal["auto", "block", "warn"] = "auto"
     attachment: SelectorSpec | None = None
     upload_before_fill: bool = False
     parse_dismiss_selector: str | None = None

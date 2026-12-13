@@ -124,7 +124,7 @@ class Page:
         self.clicks = []
         self.navigations = []
         self.saved = {}
-        self.evaluated_schema = {}
+        self.evaluated_schema = None
 
     def locator(self, selector):
         nodes = self.nodes.get(selector, [])
@@ -151,4 +151,10 @@ class Page:
         assert state == 'domcontentloaded'
 
     def evaluate(self, script):
-        return self.evaluated_schema
+        if 'crypto.subtle.digest' in script:
+            return [(key, node.value, node.checked) for key, node in self.nodes.items() if isinstance(node, Node)]
+        if self.evaluated_schema is not None:
+            return self.evaluated_schema
+        return {'fields': [{'tag': node.tag.lower(), 'candidate_selector': key}
+                           for key, node in self.nodes.items() if isinstance(node, Node)
+                           and node.visible and node.tag in {'INPUT', 'SELECT', 'TEXTAREA'}]}

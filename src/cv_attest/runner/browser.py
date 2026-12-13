@@ -9,6 +9,18 @@ from typing import Any, Iterator
 from cv_attest.models import PortalAdapter
 
 
+class AmbiguousTarget(ValueError):
+    """A single control cannot be identified safely."""
+
+
+def single_target(locator: Any, label: str) -> Any:
+    """Retain strict Playwright locators. Callers decide whether absence is allowed."""
+    count = locator.count()
+    if count > 1:
+        raise AmbiguousTarget(f'Ambiguous {label} ({count} matches). Narrow the adapter selector.')
+    return locator
+
+
 @contextmanager
 def browser_page(
     workspace: Path,

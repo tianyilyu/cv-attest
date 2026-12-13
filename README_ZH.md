@@ -1,87 +1,124 @@
 # cv-attest
 
-[English](README.md) | [简体中文](README_ZH.md)
+[English](README.md) · [简体中文](README_ZH.md) · [适配器指南](docs/ADAPTERS.md) · [参与贡献](CONTRIBUTING.md)
 
-以 SHA-256 锁定简历原件，通过确定性控件填写、保存与提交门禁、重载回读校验，维护官网简历与岗位投递记录。支持 Python 3.10+，采用 MIT 许可。
+[![CI](https://github.com/tianyilyu/cv-attest/actions/workflows/ci.yml/badge.svg)](https://github.com/tianyilyu/cv-attest/actions/workflows/ci.yml)
+![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB)
+[![MIT 许可证](https://img.shields.io/badge/license-MIT-287745)](LICENSE)
 
-引擎仓库只保留合成测试数据和公开站点机制。个人事实、简历、内推链接、凭据及浏览器产物应放入独立私有工作区。
+**让多家招聘官网上的简历与自己审核过的版本保持一致。** cv-attest 会检查简历源文件，列出每个字段准备填写的内容，填好受支持的表单，并在保存后重新加载页面，核对网站实际保留的内容。工具基于 Python 和 Playwright 在本地运行，无需模型或 API 密钥。
 
-## 安装与初始化
+自检和填写计划都可以离线完成。简历、申请答案、截图和投递记录保存在独立的私有工作区。11 个内置适配器均默认关闭岗位申请操作。
 
-~~~bash
-python -m venv .venv
-.venv/bin/python -m pip install -e ".[dev]"
-.venv/bin/playwright install chromium
-.venv/bin/cv-attest init ../career_workspace
-~~~
+```mermaid
+flowchart LR
+    A[私有简历和事实] --> B[离线自检]
+    B --> C[逐字段填写计划]
+    C --> D[检查表单并填写]
+    D --> E[确认保存]
+    E --> F[重新加载并核对]
+    D --> G[复核申请预览]
+    G --> H[确认投递]
+    H --> I[核对回执并记录尝试]
+```
 
-初始化生成事实模板、偏好、台账和看板模板。配置 profile/resume_source.json 中 PDF、可选 TeX 路径及 SHA-256，核对 profile/facts.yaml。初始化路径与指纹为待替换占位符；教育、工作、项目、多版本自评和技能均从事实文件派生。
+## 先离线试用
 
-~~~bash
-cv-attest --workspace ../career_workspace lint
-cv-attest --workspace ../career_workspace packet
-cv-attest --workspace ../career_workspace validate
-cv-attest --workspace ../career_workspace plan bytedance_campus
-cv-attest --workspace ../career_workspace sync bytedance_campus
-cv-attest --workspace ../career_workspace dashboard
-~~~
+需要 Python 3.10 或更高版本。在仓库根目录运行以下命令，适用于 macOS 和 Linux。请在仓库之外选择一个新目录作为私有工作区。
 
-Lint 检查指纹、日期、数字溯源、禁用词和选中文案长度。普通 lint 与计划生成保留长度警告，计划同时记录阻断错误；sync 针对目标适配器严格检查，超限时在启动浏览器前停止。通过工作区适配器选择有事实依据的短版。Validate 离线检查偏好、岗位、投递与门户记录。Dashboard 验证台账并转义嵌入 JSON 与页面动态字符串。
+```bash
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -e .
+WS=../career_workspace
+cv-attest init "$WS"
+cv-attest --workspace "$WS" validate
+cv-attest --workspace "$WS" doctor
+```
 
-## 表单探测与适配器生成
+`validate` 检查示例偏好和岗位台账。**第一次运行 `doctor` 预计返回退出码 1**，因为模板中的简历路径仍是占位符。它会报告简历来源问题、适配器状态、岗位数量、待核实回执和投递开关，不打印个人履历，也不写入工作区。`playwright_installed` 只表示能否找到 Python 包，无法判断浏览器能否启动。
 
-~~~bash
-cv-attest --workspace ../career_workspace inspect example_portal \
-  --url "https://jobs.example.invalid/profile/edit" --mode sync
-cv-attest --workspace ../career_workspace adapter generate example_portal \
-  --schema ../career_workspace/private/forms/example_portal.json
-cv-attest --workspace ../career_workspace adapter validate example_portal \
-  --schema ../career_workspace/private/forms/example_portal.json --strict
-~~~
+1. 在 `profile/resume_source.json` 填入 `pdf_path` 和对应的 `sha256`。路径可以相对于工作区。使用 TeX 时一并填写 `tex_path` 和 `tex_sha256`，否则删掉这两个键。macOS 可运行 `shasum -a 256 path/to/resume.pdf` 查看文件摘要。
+2. 把 `profile/facts.yaml` 的示例替换成自己核实过的经历和不同长度的文案。检查日期、联系方式、求职偏好和 `profile/apply_answers.yaml` 里的申请答案。
+3. 重新自检。若文件摘要不一致，先确认简历版本并逐项核对事实，再决定是否更新摘要。工具不会自动接受变更。
 
-Inspect 使用 private/browser_profile/<portal_id> 持久化会话，交互模式等待人工登录。支持 --headless、--cdp-url、--mode sync|apply、--out。一次 DOM 求值抽取可见字段、隐藏文件框、标签、选择器、匹配数量、选项、按钮、板块及 SHA-256 结构指纹，排除字段预填值。默认写入 private/forms/<portal_id>.json，权限为 0600。
+```bash
+cv-attest --workspace "$WS" doctor
+cv-attest --workspace "$WS" lint
+cv-attest --workspace "$WS" plan bytedance_campus
+```
 
-Adapter generate 默认输出 portal_adapters/<portal_id>.yaml，支持 --out 与 --mode。草稿状态为 unverified，apply 草稿保持投递动作关闭。检查 observed_notes 中的未映射字段、长度限制、保存/提交按钮、回执与回读规则。Adapter validate 拒绝未知键，要求 readback_verified 配有回读规则，并对可选探测结果中的缺失、多匹配选择器报警；--strict 将这些警告升级为错误。
+`lint` 检查日期、数字依据、禁用措辞和字数限制。`plan` 把选用的文案、长度、警告和错误写入 `private/<portal_id>_update_plan.json`。请在打开浏览器之前检查计划。某些超长文案在通用检查里只会触发警告，但会阻止对应网站的 `sync`。可在私有适配器里选用有事实依据的短版。
 
-## 同步、控件与回读
+### 其他离线命令
 
-控件支持文本、textarea、React 原生 setter 与 input/change/blur 事件、月份输入与范围、精确日期、原生/自定义下拉框、复选框及上传。教育、工作与项目按索引更新已有记录。精确到日的日期需要事实提供具体日期。Required 字段缺失或失败会阻断保存。
+| 接在 `cv-attest --workspace "$WS"` 后的命令 | 用途 |
+| --- | --- |
+| `packet` | 将已校验的填写数据写入 `private/portal_packet.json`。 |
+| `leads path/to/search.json` | 预览本地 [job_radar](https://github.com/lijiaqi-AI-Product-Manager/job_radar) 导出，不改动台账。 |
+| `dashboard` | 校验跟踪记录，生成私有 HTML 看板。 |
 
-上传会自动解析覆盖字段的网站应配置 upload_before_fill: true，先上传再填写，通过 parse_dismiss_selector 等待最多 1500 毫秒关闭解析提示。破坏性控件配置 never_click hazard，引擎检查选择器别名与嵌套目标。请求保存时必须配置 save_button 或 section_save_buttons；分段按钮按 YAML 顺序执行，最后执行全局保存。
+`leads` 读取带 `results` 数组的 JSON 对象，每条需要 `company`、`title` 和 HTTPS `url`。预览保留快照时间和过期标记，提示与台账完全相同的网址，只折叠完全一致的记录。所有线索都标为 `third_party_lead` / `unverified`。多个岗位可能共用招聘入口，请在官网核对职位和官方岗位 ID。
 
-回读支持 route: view|edit 与 value_source: inner_text|input_value，保存后重载对应路由。匹配模式为 exact、contains、regex_nonempty、timestamp_after、count_at_least。时间戳按日期/时间解析，与截断到分钟的运行开始时间比较；数量检查比较选择器匹配数量与填写包板块数量。路径支持 contact.*、education[i].*、employment[i].*、projects[i].*、self_evaluation.text、skills.text、attachment.filename、板块 .count 和 run_started_at。
+## 内置适配器
 
-报告状态为 verified、incomplete、blocked。Verified 要求实际保存、配置的回读全部通过、零错误、无必填跳过。只读适配器在启动浏览器前阻断同步。CLI 仅在验证成功，或交互中明确拒绝保存且零错误、无必填跳过时退出 0。无 --auto-save 的无头同步保持 incomplete，退出 1。
+状态来自[公开 YAML 文件](adapters/)。`readback_verified` 代表曾完成保存后回读。账号、招聘批次或网站改版都可能改变表单，实际使用前请核对当前页面。
 
-## 投递门禁与台账
+| 使用范围 | 记录状态 | 适配器 ID |
+| --- | --- | --- |
+| 简历维护 · 字节跳动、MiniMax、腾讯、阿里巴巴 | `readback_verified` | `bytedance_campus`, `minimax_campus`, `tencent_campus`, `alibaba_campus` |
+| 简历维护 · 百度、美团、商汤、小米 | `readback_verified` | `baidu_campus`, `meituan_campus`, `sensetime_campus`, `xiaomi_campus` |
+| 只读 · DeepSeek、小红书 | `selectors_verified` | `deepseek`, `xiaohongshu` |
+| MokaHR 起始模板 | `unverified` | `mokahr_template` |
 
-为岗位建立已复核的工作区适配器：
+## 填写前先看表单
 
-~~~bash
-cv-attest --workspace ../career_workspace inspect example_apply \
-  --url "https://jobs.example.invalid/#/job/synthetic-job" --mode apply
-cv-attest --workspace ../career_workspace adapter generate example_apply --mode apply \
-  --schema ../career_workspace/private/forms/example_apply.json
-# 复核选择器，配置 receipt_selector，显式开启投递门禁。
-cv-attest --workspace ../career_workspace apply example_apply \
-  --job-url "https://jobs.example.invalid/#/job/synthetic-job" --job-id synthetic-job --program routine
-~~~
+安装浏览器扩展依赖。交互模式默认启动本机 Chrome，等待你自行登录。无界面测试使用 Playwright 安装的 Chromium。
 
-Apply 同时要求 scope: maintenance_and_apply、application_actions_enabled: true 和 apply 配置。实际提交还要求 profile/preferences.json 中 application_submission_enabled: true。初始化工作区默认关闭该偏好；已有最小工作区省略时兼容默认 true。--confirm-submit 显式请求提交，交互运行也可在提示处确认。必填字段、提交按钮与偏好均在点击前检查。
+```bash
+python -m pip install -e '.[browser]'
+python -m playwright install chromium
+```
 
-Apply answers 兼容平铺字典、common 公共回答和 routine/summer 分组，通过 --program 选择。回执可见、非空且区别于点击前文本才记录 submitted。已点击但缺少新回执时记录 submission_unknown 并退出 1。已提交、未确认、面试和 offer 记录阻止重复提交；显式 --allow-repeat-submission 可放行重试。
+下面使用虚构网址。请替换为你确认可信且有权使用的简历**编辑页**链接。等表单加载完整后再确认探测。
 
-Data/applications.json 按 (company, official_job_id) 保留只追加的 attempts。后续草稿保留已提交、未确认、面试、offer 状态与既有回执及历史元数据。报告、截图与浏览器会话存放在 private/。
+```bash
+cv-attest --workspace "$WS" inspect example_profile \
+  --url 'https://jobs.example.invalid/profile/edit' --mode sync
+cv-attest --workspace "$WS" adapter generate example_profile \
+  --schema "$WS/private/forms/example_profile.json"
+cv-attest --workspace "$WS" adapter validate example_profile \
+  --schema "$WS/private/forms/example_profile.json" --strict
+```
 
-## 适配器与测试
+生成的草稿位于 `portal_adapters/`，状态为 `unverified`。请按[适配器指南](docs/ADAPTERS.md)检查字段映射、保存按钮、危险操作和回读规则。已有私有适配器时，可用 `--out` 指定一个新文件，比较两版差异。
 
-内置模板覆盖字节、MiniMax、腾讯、阿里、百度、DeepSeek、小红书与 MokaHR。使用前对照当前登录态页面复核选择器及状态元数据。Deepseek 和 xiaohongshu 为只读适配器，禁止同步修改与投递。Adapters/*.yaml 与 src/cv_attest/builtin_adapters/*.yaml 必须逐字节一致。详见 [docs/ADAPTERS.md](docs/ADAPTERS.md)。
+- 新生成的同步适配器会记住表单结构，检测到变化就停止。默认策略为 `auto` 的旧适配器在首次成功保存并通过回读后才建立私有基线。遇到变化时，重新探测并对照新旧表单，核实后再接受新指纹。
+- 不同岗位的申请问题会变动，所以新生成的申请适配器遇到结构变化会警告。单个控件的选择器匹配多处时，工具会停止该操作。多段经历按明确的序号填写。
 
-~~~bash
-.venv/bin/python -m pytest -q -m "not local_http"
-.venv/bin/python -m pytest -q -m local_http
-.venv/bin/python -m compileall -q src tests
-.venv/bin/cv-attest --help
-~~~
+> [!WARNING]
+> `sync` 和 `apply` 会在上传前再次核对 PDF。填写过程就可能上传附件或触发网站自动保存。拒绝最终确认无法撤回已发送的数据。请妥善保管填写计划、探测结果、截图、浏览器配置和命令输出。详见[隐私与问题报告](SECURITY.md)。
 
-第一组为离线单元与脚手架测试。第二组为 Playwright Chromium 本地 HTTP 模拟站点测试，需要 localhost 绑定、连接和浏览器进程权限。全部夹具使用合成数据；环境拒绝这些操作时测试保留失败结果。
+### 保存官网简历
+
+审核适配器后，运行 `cv-attest --workspace "$WS" sync example_profile`。必填项失败会阻止保存。默认交互流程会在点击保存前征求确认。只有执行了保存并通过已配置的回读检查，结果才会是 `verified`。`incomplete` 和 `blocked` 都不能证明保存成功。主动拒绝保存且无错误时，命令也可能返回 0。无界面模式未指定 `--auto-save` 时返回 1。
+
+### 准备岗位申请
+
+用 `--mode apply` 探测官方岗位链接，为申请流程生成**独立的私有适配器**。保留网址中的 `#/job/<id>` 片段。逐项检查问题、附件、提交按钮和回执选择器。开始填写需要 `scope: maintenance_and_apply`、`application_actions_enabled: true` 和 `apply` 配置。
+
+```bash
+cv-attest --workspace "$WS" apply example_apply \
+  --job-url 'https://jobs.example.invalid/#/job/synthetic-job' \
+  --job-id synthetic-job --program routine
+```
+
+**升级提醒**　最终提交需要在 `profile/preferences.json` 里显式设置 JSON 布尔值 `"application_submission_enabled": true`。缺失、字符串和数字都不会启用提交。新工作区默认值为 `false`。
+
+请核对截图、岗位 ID、简历摘要、已填字段和警告。点击提交前，程序会再次核对页面与表单状态、已加载的适配器、申请类型和 PDF。若有变化，请重新准备草稿。`--confirm-submit` 表示明确要求提交，会跳过交互提问。
+
+`submitted` 需要新出现、可见且非空的回执。若结果是 `submission_unknown`，先到官网查询申请记录，再决定是否重试。`data/applications.json` 按公司和官方岗位 ID 记录每次尝试。已提交、结果待核实、面试和录用状态默认阻止重复投递。
+
+## 开发与贡献
+
+[贡献指南](CONTRIBUTING.md) 说明了离线测试和本地 Chromium 测试的运行方式。[适配器参考](docs/ADAPTERS.md) 包含控件与回读规则。[更新记录](CHANGELOG.md) 列出了兼容性变化。CI 只使用模拟招聘网站。
